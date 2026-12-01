@@ -60,6 +60,7 @@ export interface IStorePersistence {
     read(storeId: string): Promise<string | null>;
     /** Previous committed snapshot, used only when the primary snapshot is malformed. */
     readBackup?(storeId: string): Promise<string | null>;
+    quarantineMalformed?(storeId: string): Promise<void>;
     getRecoverySource?(storeId: string): "backup" | "temporary" | undefined;
     write(storeId: string, contents: string): Promise<void>;
     remove(storeId: string): Promise<void>;

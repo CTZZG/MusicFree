@@ -30,6 +30,30 @@ class DownloadExecutorTest {
     }
 
     @Test
+    fun resumeUsesTheSavedValidatorDespiteSourceRangeHeaders() {
+        val directory = Files.createTempDirectory("mf-download-validator-").toFile()
+        try {
+            val server = newServer()
+            val url = server.url("/song").toString()
+            val file = File(directory, "song")
+            file.writeText("AAA")
+            File(directory, "song.meta").writeText(
+                "resourceHash=${DownloadExecutor.canonicalResourceHash(url)}\nstrongEtag=\"v1\"\ntotalBytes=6\n",
+            )
+            server.enqueue(MockResponse().setHeader("ETag", "\"v2\"").setBody("BBBBBB"))
+            val task = DownloadTask("task", url, file.path, mapOf("if-range" to "\"v2\"", "range" to "bytes=0-"))
+            val result = DownloadExecutor(OkHttpClient()).execute(task, DownloadExecutor.ExecutionControl()) { _, _ -> }
+            val request = server.takeRequest()
+            assertEquals(listOf("bytes=3-"), request.headers.values("Range"))
+            assertEquals(listOf("\"v1\""), request.headers.values("If-Range"))
+            assertEquals(DownloadTaskStatus.COMPLETED, result.finalStatus)
+            assertEquals("BBBBBB", file.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun pauseMidStreamPreservesPartialFileAndResumesWithIfRange206() {
         val payload = ByteArray(256 * 1024) { idx -> (idx % 251).toByte() }
         val tempDir = Files.createTempDirectory("mf-dl-exec-").toFile()

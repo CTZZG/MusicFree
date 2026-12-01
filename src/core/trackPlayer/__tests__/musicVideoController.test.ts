@@ -571,3 +571,26 @@ test("onBackground aborts interactive resume preflight even after a prior replay
     await expect(pending).resolves.toEqual({ status: "cancelled" });
     expect(f.deps.resumeVideo).not.toHaveBeenCalled();
 });
+
+test("a cancelled metered-network lookup cannot grant consent to the next opening", async () => {
+    const f = fixture();
+    const oldNetwork = deferred<"allow-metered">();
+    f.deps.videoNetwork.mockReturnValueOnce(oldNetwork.promise);
+    const first = f.controller.enter(clip(), undefined, { mobileApproved: true });
+    await tick();
+    f.controller.leaveForSongChange();
+    const preflight = deferred<void>();
+    let inherited = false;
+    const next = f.controller.enter(clip("other"), undefined, {
+        preflight: async () => {
+            await preflight.promise;
+            inherited = f.controller.hasMobileApproval;
+            return null;
+        },
+    });
+    oldNetwork.resolve("allow-metered");
+    expect(await first).toEqual({ status: "cancelled" });
+    preflight.resolve();
+    await next;
+    expect(inherited).toBe(false);
+});

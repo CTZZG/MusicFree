@@ -12,6 +12,7 @@ import { useCurrentMusic } from "@/core/trackPlayer";
 export default function SheetMusicList() {
     const { id = "favorite" } = useParams<"local-sheet-detail">();
     const musicSheet = useSheetItem(id);
+    const unavailable = MusicSheet.isUnavailable(id);
     const currentMusic = useCurrentMusic();
     const { t } = useI18N();
 
@@ -28,11 +29,12 @@ export default function SheetMusicList() {
                 state={RequestStateCode.IDLE}
                 highlightMusicItem={currentMusic}
                 // 空的「我喜欢」说明歌从哪来
-                emptyDescription={
+                emptyTitle={unavailable ? t("storage.readFailed.title") : undefined}
+                emptyDescription={unavailable ? t("sheetDetail.readFailedHint") : (
                     id === MusicSheet.defaultSheet.id
                         ? t("sheetDetail.favoriteEmptyHint")
                         : undefined
-                }
+                )}
             />
         </View>
     );

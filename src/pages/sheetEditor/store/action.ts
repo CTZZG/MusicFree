@@ -2,6 +2,7 @@ import { getDefaultStore } from "jotai";
 import {
     editingMusicSheetAtom,
     loadedSheetTypeAtom,
+    originalSheetIdsAtom,
     musicSheetChangedAtom,
     replaceSheetEditorSnapshotAtom,
     sheetEditorSavingAtom,
@@ -53,7 +54,7 @@ export async function saveEditingMusicSheet(): Promise<boolean> {
                 editingSheets as IMusic.IMusicSheetItem[],
             );
         } else {
-            await MusicSheet.setSortedSheets(editingSheets);
+            await MusicSheet.setSortedSheets(editingSheets, store.get(originalSheetIdsAtom));
         }
 
         const snapshotIsStillCurrent =

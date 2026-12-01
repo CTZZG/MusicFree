@@ -125,21 +125,15 @@ class DownloadExecutor(private val client: OkHttpClient) {
             }
 
             val headersBuilder = Headers.Builder()
-            var callerProvidedIfRange = false
+            // Only this downloader knows which representation is already on disk.
             task.headers.forEach { (key, value) ->
-                if (key.equals("If-Range", ignoreCase = true)) {
-                    callerProvidedIfRange = true
+                if (!key.equals("Range", true) && !key.equals("If-Range", true)) {
+                    headersBuilder.add(key, value)
                 }
-                headersBuilder.add(key, value)
             }
             if (existingSize > 0L && meta != null) {
-                headersBuilder.add("Range", "bytes=$existingSize-")
-                if (!callerProvidedIfRange) {
-                    val validator = meta.strongEtag.ifEmpty { meta.lastModified }
-                    if (validator.isNotEmpty()) {
-                        headersBuilder.add("If-Range", validator)
-                    }
-                }
+                headersBuilder.set("Range", "bytes=$existingSize-")
+                headersBuilder.set("If-Range", meta.strongEtag.ifEmpty { meta.lastModified })
             }
 
             val request = Request.Builder()

@@ -109,7 +109,8 @@ class DownloadManager(
                 DownloadTaskStatus.PREPARING,
                 DownloadTaskStatus.DOWNLOADING,
                 -> {
-                    runningTasks[taskId]?.control?.pause()
+                    val running = runningTasks[taskId] ?: return false
+                    running.control.pause()
                     true
                 }
                 else -> false
@@ -141,7 +142,8 @@ class DownloadManager(
                 DownloadTaskStatus.PREPARING,
                 DownloadTaskStatus.DOWNLOADING,
                 -> {
-                    runningTasks[taskId]?.control?.cancel()
+                    val running = runningTasks[taskId] ?: return false
+                    running.control.cancel()
                     return true
                 }
                 DownloadTaskStatus.PENDING,
@@ -322,16 +324,14 @@ class DownloadManager(
 
     private fun startTask(task: DownloadTask) {
         synchronized(lock) {
+            if (tasks[task.taskId] !== task || task.status != DownloadTaskStatus.PENDING) return
+            val control = DownloadExecutor.ExecutionControl()
+            val worker = FutureTask(Callable { runTask(task.taskId, control) })
+            runningTasks[task.taskId] = RunningTask(control = control, future = worker)
             updateTaskStatus(task, DownloadTaskStatus.PREPARING, null)
             updateTaskStatus(task, DownloadTaskStatus.DOWNLOADING, null)
+            workerExecutor.execute(worker)
         }
-
-        val control = DownloadExecutor.ExecutionControl()
-        // 必须先登记再提交：若任务瞬间失败，runTask 末尾的 remove 可能先于
-        // put 执行，留下的死条目会永久占用并发槽位
-        val futureTask = FutureTask(Callable { runTask(task.taskId, control) })
-        runningTasks[task.taskId] = RunningTask(control = control, future = futureTask)
-        workerExecutor.execute(futureTask)
     }
 
     private fun runTask(taskId: String, control: DownloadExecutor.ExecutionControl) {

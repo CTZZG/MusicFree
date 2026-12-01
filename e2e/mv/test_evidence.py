@@ -95,7 +95,9 @@ class Evidence(unittest.TestCase):
     def test_filtered_persist_contains_only_the_synthetic_song_fields(self):
         song = dict(id='mv-audio-a', platform='E2E 测试源 A', duration=480)
         entries = {k: dict(t='s', v=json.dumps(v)) for k, v in {'music.musicItem': song, 'music.playList': [song], 'music.progress': 37.125, 'pluginSecret': 'do-not-export'}.items()}
-        result = evidence.persist(json.dumps(dict(version=1, entries=entries)))
+        checkpoint = {k: entries.pop(k) for k in ('music.musicItem', 'music.progress')}
+        entries['music.progress'] = dict(t='s', v='999')
+        result = evidence.persist(json.dumps(dict(version=1, entries=entries)), json.dumps(dict(version=1, entries=checkpoint)))
         self.assertNotIn('do-not-export', json.dumps(result))
         self.assertEqual(result['progress'], 37.125)
         self.assertFalse(result['containsVideoUrl'])

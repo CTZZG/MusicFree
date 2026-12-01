@@ -380,6 +380,7 @@ class TrackPlayer
     private sourceRecoveryAttemptedAt = new Map<string, number>();
     private isForceExiting = false;
     private lastProgressPersistedAt = 0;
+    private lastCheckpointTimeline = -1;
     private lastProgressPersistedPosition = 0;
     private lastPlaybackRestoredAt: number | null = null;
     private lastPlaybackRestoredProgress: number | null = null;
@@ -690,7 +691,7 @@ class TrackPlayer
 
     private static maxMusicQueueLength = 10000;
     private static halfMaxMusicQueueLength = 5000;
-    private static progressPersistIntervalMs = 1000;
+    private static progressPersistIntervalMs = 10_000;
     /** mpv 自然结束处理的兜底超时，防止取源挂起后永远不再切歌 */
     private static mpvNaturalEndTimeoutMs = 30000;
     /** 自然结束续播时，最多连续跳过几首取不到音源的歌 */
@@ -4504,32 +4505,30 @@ class TrackPlayer
         }
 
         const now = Date.now();
-        if (
-            !force &&
-            now - this.lastProgressPersistedAt <
-                TrackPlayer.progressPersistIntervalMs &&
-            Math.abs(normalizedProgress - this.lastProgressPersistedPosition) <
-                1
-        ) {
+        const elapsed = now - this.lastProgressPersistedAt;
+        if (!force && this.lastCheckpointTimeline === this.audioTimelineSerial &&
+            elapsed >= 0 && elapsed < TrackPlayer.progressPersistIntervalMs) {
             return;
         }
 
+        this.lastCheckpointTimeline = this.audioTimelineSerial;
         this.lastProgressPersistedAt = now;
         this.lastProgressPersistedPosition = normalizedProgress;
         if (!isSameMediaItem(PersistStatus.get("music.musicItem"), this.currentMusic)) {
             PersistStatus.set("music.musicItem", stripEphemeralLocalArtwork(this.currentMusic));
         }
-        this.setPersistedPlaybackProgress(normalizedProgress, now);
+        this.setPersistedPlaybackProgress(normalizedProgress, now, false, force);
     }
 
     private setPersistedPlaybackProgress(
         progress: number,
         savedAt = Date.now(),
         ownedAudioCheckpoint = false,
+        flushAfterTurn = true,
     ) {
         if (!ownedAudioCheckpoint && !this.audioTimelineAvailable) return;
         PersistStatus.set("music.progress", progress);
-        PersistStatus.set("music.progressSavedAt", savedAt);
+        PersistStatus.set("music.progressSavedAt", savedAt, flushAfterTurn);
     }
 
     private getDiagnosticMusicIdentity(

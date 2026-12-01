@@ -17,7 +17,7 @@ import { Image } from 'expo-image';
 const galleryBasePath = `${PicturesDirectoryPath}/MusicFree/`;
 const externalImportsPath = `${pathConst.basePath}/imports`;
 
-type ExternalImportPathProvider = () => Iterable<string | null | undefined>;
+type ExternalImportPathProvider = () => Iterable<string | null | undefined> | null;
 let protectedExternalImportPaths: ExternalImportPathProvider | null = null;
 
 export function setProtectedExternalImportPathsProvider(provider: ExternalImportPathProvider | null) {
@@ -31,7 +31,9 @@ function normalizeLocalFsPath(value: string) {
 function getProtectedImportPaths() {
     const prefix = `${normalizeLocalFsPath(externalImportsPath)}/`;
     const protectedPaths = new Set<string>();
-    for (const value of protectedExternalImportPaths?.() ?? []) {
+    const references = protectedExternalImportPaths?.();
+    if (!references) return null;
+    for (const value of references) {
         if (!value || (!value.startsWith("/") && !value.startsWith("file://"))) continue;
         const localPath = normalizeLocalFsPath(value);
         if (localPath.startsWith(prefix)) protectedPaths.add(localPath);
@@ -100,7 +102,7 @@ async function getFolderSize(dirPath: string, protectedPaths?: ReadonlySet<strin
     try {
         const fns = await readDir(dirPath);
         for (let fn of fns) {
-            if (fn.isFile() && (!protectedPaths || !protectedPaths.has(normalizeLocalFsPath(fn.path)))) {
+            if (fn.isFile() && (!protectedPaths?.size || !protectedPaths.has(normalizeLocalFsPath(fn.path)))) {
                 size += fn.size;
             }
             // todo: 可以改成并行 promise.all
@@ -112,13 +114,10 @@ async function getFolderSize(dirPath: string, protectedPaths?: ReadonlySet<strin
     return size;
 }
 
-async function clearOrphanImports(dirPath: string, protectedPaths: ReadonlySet<string>) {
-    for (const entry of await readDir(dirPath).catch(() => [])) {
-        if (entry.isDirectory()) {
-            await clearOrphanImports(entry.path, protectedPaths);
-        } else if (entry.isFile() && !protectedPaths.has(normalizeLocalFsPath(entry.path))) {
-            await unlink(entry.path).catch(() => undefined);
-        }
+async function listImportFiles(dir: string, files: string[]) {
+    for (const entry of await readDir(dir)) {
+        if (entry.isDirectory()) await listImportFiles(entry.path, files);
+        else if (entry.isFile()) files.push(entry.path);
     }
 }
 
@@ -129,7 +128,7 @@ export async function getCacheSize(
         const protectedPaths = getProtectedImportPaths();
         const [musicSize, importsSize] = await Promise.all([
             getFolderSize(pathConst.musicCachePath),
-            getFolderSize(externalImportsPath, protectedPaths.size ? protectedPaths : undefined),
+            protectedPaths ? getFolderSize(externalImportsPath, protectedPaths) : 0,
         ]);
         return musicSize + importsSize;
     } else if (type === 'lyric') {
@@ -148,11 +147,15 @@ export async function clearCache(type: 'music' | 'lyric' | 'image') {
             }
         } catch {}
         try {
-            const protectedPaths = getProtectedImportPaths();
-            if (protectedPaths.size) {
-                await clearOrphanImports(externalImportsPath, protectedPaths);
-            } else if (await exists(externalImportsPath)) {
-                await unlink(externalImportsPath);
+            if (await exists(externalImportsPath)) {
+                const files: string[] = [];
+                await listImportFiles(externalImportsPath, files);
+                const protectedPaths = getProtectedImportPaths();
+                if (protectedPaths) {
+                    for (const file of files) {
+                        if (!protectedPaths.has(normalizeLocalFsPath(file))) await unlink(file).catch(() => undefined);
+                    }
+                }
             }
         } catch {}
     } else if (type === 'lyric') {

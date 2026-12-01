@@ -116,6 +116,33 @@ describe("MusicSheet transactional updates", () => {
         jest.clearAllMocks();
     });
 
+    it("keeps healthy songs readable while protecting a sheet with a missing body", async () => {
+        mockedStorage.getMusicList.mockImplementation(id => id === sheetA.id ? null : [songA]);
+        await MusicSheet.setup();
+        expect(MusicSheet.getSheets().map(sheet => sheet.id)).toContain(sheetB.id);
+        expect(Array.from(MusicSheet.savedSongs())).toContainEqual(songA);
+        expect(MusicSheet.importReferencesReady).toBe(false);
+        await expect(MusicSheet.addMusic(sheetA.id, songB)).rejects.toThrow("LocalSheet.sheet-a");
+        expect(() => MusicSheet.backupSheets()).toThrow("LocalSheet.sheet-a");
+        expect(setMusicListMock).not.toHaveBeenCalled();
+    });
+
+    it("commits concurrent metadata edits against the latest complete index", async () => {
+        await Promise.all([
+            MusicSheet.updateMusicSheetBase(favorite.id, { coverImg: "file:///kept" }),
+            MusicSheet.updateMusicSheetBase(sheetA.id, { title: "renamed" }),
+        ]);
+        const last = setSheetsMock.mock.calls.at(-1)?.[0];
+        expect(last.find((sheet: IMusic.IMusicSheetItemBase) => sheet.id === favorite.id)?.coverImg).toBe("file:///kept");
+        expect(last.find((sheet: IMusic.IMusicSheetItemBase) => sheet.id === sheetA.id)?.title).toBe("renamed");
+    });
+
+    it("does not delete a playlist created while the editor was open", async () => {
+        await MusicSheet.setSortedSheets([sheetB], [sheetB.id]);
+        expect(MusicSheet.getSheets().map(sheet => sheet.id)).toContain(sheetA.id);
+        expect(mockedStorage.removeMusicList).not.toHaveBeenCalled();
+    });
+
     it("commits the new index before updating memory and deleting old data", async () => {
         let resolveWrite!: () => void;
         setSheetsMock.mockReturnValueOnce(

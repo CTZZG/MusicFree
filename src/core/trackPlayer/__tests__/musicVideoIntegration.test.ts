@@ -176,6 +176,24 @@ async function enter() {
     const [candidate] = await trackPlayer.findMusicVideos(); return trackPlayer.watchMusicVideo(candidate);
 }
 
+test("periodic audio checkpoints use elapsed time even at double speed; an explicit pause saves immediately", () => {
+    const start = 1_800_000_000_000;
+    const now = jest.spyOn(Date, "now");
+    now.mockReturnValue(start);
+    player.persistPlaybackProgress(0, true);
+    jest.mocked(PersistStatus.set).mockClear();
+    for (let sample = 1; sample <= 40; sample++) {
+        now.mockReturnValue(start + sample * 250);
+        player.persistPlaybackProgress(sample * .5);
+    }
+    expect(jest.mocked(PersistStatus.set).mock.calls.filter(([key]) => key === "music.progress"))
+        .toEqual([["music.progress", 20]]);
+    now.mockReturnValue(start + 10_250);
+    player.persistPlaybackProgress(20.5, true);
+    expect(PersistStatus.set).toHaveBeenCalledWith("music.progress", 20.5);
+    expect(PersistStatus.set).toHaveBeenCalledWith("music.progressSavedAt", start + 10_250, true);
+});
+
 test("actual TrackPlayer checkpoints native capture, never MV seek/progress, and returns the same logical song", async () => {
     const changed = jest.fn(); player.on(TrackPlayerEvents.CurrentMusicChanged, changed);
     expect(await enter()).toEqual({ status: "playing" });

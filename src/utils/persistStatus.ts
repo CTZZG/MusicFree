@@ -4,11 +4,12 @@
 
 import getOrCreateMMKV from "@/utils/getOrCreateMMKV";
 import { useEffect, useState } from "react";
+import { checkpointStoreId, isCheckpointKey } from "./keyValueStore/playbackCheckpoint";
 import { safeParse } from "./jsonUtil";
 
 // Internal Method
-const getStore = () => {
-    return getOrCreateMMKV("App.PersistStatus");
+const getStore = (key: string) => {
+    return getOrCreateMMKV(isCheckpointKey(key) ? checkpointStoreId : "App.PersistStatus");
 };
 
 interface IPersistStatus {
@@ -66,17 +67,22 @@ interface IPersistStatus {
 function set<K extends keyof IPersistStatus>(
     key: K,
     value: IPersistStatus[K] | undefined,
+    flushAfterTurn = false,
 ) {
-    const store = getStore();
+    const store = getStore(key);
     if (value === undefined) {
         store.delete(key);
     } else {
         store.set(key, JSON.stringify(value));
     }
+    // Song identity and its position can be set in either order in the same turn.
+    if (flushAfterTurn) queueMicrotask(() => {
+        store.flush();
+    });
 }
 
 function get<K extends keyof IPersistStatus>(key: K): IPersistStatus[K] | null {
-    const store = getStore();
+    const store = getStore(key);
     const raw = store.getString(key);
     if (raw) {
         return safeParse(raw) as IPersistStatus[K];
@@ -93,7 +99,7 @@ function useValue<K extends keyof IPersistStatus>(
     );
 
     useEffect(() => {
-        const store = getStore();
+        const store = getStore(key);
         const sub = store.addOnValueChangedListener(changedKey => {
             if (key === changedKey) {
                 setState(get(key));
@@ -103,7 +109,7 @@ function useValue<K extends keyof IPersistStatus>(
         return () => {
             sub.remove();
         };
-    }, []);
+    }, [key]);
 
     return state;
 }

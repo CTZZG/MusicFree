@@ -40,14 +40,14 @@ describe("fileUtils music cache & external imports cleanup", () => {
         setProtectedExternalImportPathsProvider(null);
     });
 
-    it("clearCache('music') removes both track cache and external imports directory", async () => {
+    it("clearCache('music') keeps imports until saved references are available", async () => {
         mockExists.mockResolvedValue(true);
         mockUnlink.mockResolvedValue(undefined);
 
         await clearCache("music");
 
         expect(mockUnlink).toHaveBeenCalledWith("/cache/TrackPlayer");
-        expect(mockUnlink).toHaveBeenCalledWith("/app/imports");
+        expect(mockUnlink).not.toHaveBeenCalledWith("/app/imports");
     });
 
     it("only counts and removes orphan imports in nested directories", async () => {
@@ -68,6 +68,7 @@ describe("fileUtils music cache & external imports cleanup", () => {
     });
 
     it("getCacheSize('music') includes temporary external imports", async () => {
+        setProtectedExternalImportPathsProvider(() => []);
         mockReadDir.mockImplementation(async (dir: string) => {
             if (dir === "/cache/TrackPlayer") {
                 return [{ isFile: () => true, isDirectory: () => false, size: 120 }];

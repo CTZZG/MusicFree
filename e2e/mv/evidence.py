@@ -63,19 +63,21 @@ def seek_point(text, fraction):
     return round(left + (right - left) * fraction), (top + bottom) // 2
 
 
-def persist(text):
-    entries = module('kv_snapshot', HERE.parent / 'lib/kvstore.py').decode(text)
-    def value(key, default):
+def persist(status_text, checkpoint_text):
+    decode = module('kv_snapshot', HERE.parent / 'lib/kvstore.py').decode
+    status = decode(status_text)
+    checkpoint = decode(checkpoint_text)
+    def value(entries, key, default):
         raw = entries.get(key, {}).get('v')
         return default if raw is None else json.loads(raw)
-    item = value('music.musicItem', {})
-    queue = value('music.playList', [])
+    item = value(checkpoint, 'music.musicItem', {})
+    queue = value(status, 'music.playList', [])
     assert item.get('id') in ('mv-audio-a', 'mv-audio-b') and item.get('platform') == 'E2E 测试源 A'
     assert all(x.get('id') in ('mv-audio-a', 'mv-audio-b') for x in queue)
     fields = ('id', 'platform', 'duration')
     return dict(item={k: item.get(k) for k in fields}, queue=[{k: x.get(k) for k in fields} for x in queue],
-                progress=value('music.progress', None), containsVideoUrl='/fixtures/mv/' in json.dumps([item, queue]),
-                rate=value('music.rate', 100))
+                progress=value(checkpoint, 'music.progress', None), containsVideoUrl='/fixtures/mv/' in json.dumps([item, queue]),
+                rate=value(status, 'music.rate', 100))
 
 
 def picture_identity(cropped, phase, frame):
@@ -246,7 +248,7 @@ def verify(root):
 if __name__ == '__main__':
     try:
         command = sys.argv[1]
-        if command == 'persist': print(json.dumps(persist(sys.stdin.read()), ensure_ascii=False))
+        if command == 'persist': print(json.dumps(persist(Path(sys.argv[2]).read_text(), Path(sys.argv[3]).read_text()), ensure_ascii=False))
         elif command == 'count-ready': print(len(READY.findall(sys.stdin.read())))
         elif command == 'ready':
             rows = ready_rows(Path(sys.argv[2]).read_text(errors='replace'))

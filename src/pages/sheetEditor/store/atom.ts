@@ -8,6 +8,7 @@ export interface IEditorMusicSheetItem {
 }
 
 /** 编辑页中的音乐条目 */
+export const originalSheetIdsAtom = atom<string[]>([]);
 const editingMusicSheetAtom = atom<IEditorMusicSheetItem[]>([]);
 
 /** 是否变动过 */
@@ -42,6 +43,7 @@ const replaceSheetEditorSnapshotAtom = atom(
         set(musicSheetChangedAtom, false);
         set(sheetTypeAtom, snapshot.type);
         set(editingMusicSheetAtom, snapshot.items);
+        set(originalSheetIdsAtom, snapshot.items.map(item => item.musicSheetItem.id));
         set(loadedSheetTypeAtom, snapshot.type);
     },
 );

@@ -33,6 +33,31 @@ function persistenceWith(files: Record<string, string>, failWrites = false): ISt
 // 复核 4b4b833b：App.config 等 store 在模块导入时就建好了，比 bootstrap 注册诊断
 // 回调早，它们的读盘损坏、落盘失败都不会留下日志。
 describe("key-value store diagnostics", () => {
+    it("quarantines only a rebuildable cache when both copies are malformed", async () => {
+        const quarantineMalformed = jest.fn(async () => undefined);
+        setKeyValueStorePersistenceForTests({
+            ...persistenceWith({ "plugin.cache": "incomplete", "App.config": "incomplete" }),
+            readBackup: async () => "incomplete", quarantineMalformed,
+        });
+        const cache = getKeyValueStore("plugin.cache");
+        await cache.hydrate();
+        await expect(getKeyValueStore("App.config").hydrate()).rejects.toMatchObject({ name: "StoreReadError" });
+        expect(quarantineMalformed.mock.calls).toEqual([["plugin.cache"]]);
+    });
+
+    it("preserves an unsupported future cache, including a future backup", async () => {
+        const future = JSON.stringify({ version: 2, entries: {} });
+        for (const primary of [future, "incomplete"]) {
+            const quarantineMalformed = jest.fn(async () => undefined);
+            setKeyValueStorePersistenceForTests({
+                ...persistenceWith({ "plugin.cache": primary }),
+                readBackup: async () => future, quarantineMalformed,
+            });
+            await expect(getKeyValueStore("plugin.cache").hydrate()).rejects.toMatchObject({ reason: "unsupported-version:2" });
+            expect(quarantineMalformed).not.toHaveBeenCalled();
+        }
+    });
+
     it("reports a corrupt snapshot read before the callbacks were registered", async () => {
         setKeyValueStorePersistenceForTests(persistenceWith({ "App.config": "{ not json" }));
         const store = getKeyValueStore("App.config");

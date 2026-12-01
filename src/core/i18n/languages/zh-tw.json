@@ -406,6 +406,7 @@
     "sheetDetail.sortMusicOption.oldest": "按收藏時間從舊到新排序",
     "sheetDetail.deleteSheet": "刪除歌單",
     "sheetDetail.deleteSheetContent": "確認刪除歌單「{name}」嗎？",
+    "sheetDetail.readFailedHint": "暫時讀不到這份歌單。已保留原始資料，重新開啟應用程式可以再試。",
     "sheetDetail.favoriteEmptyHint": "在播放頁點 ♥，喜歡的歌會收進這裡",
     "history.title": "播放紀錄",
     "history.clearHistory": "清空播放紀錄",

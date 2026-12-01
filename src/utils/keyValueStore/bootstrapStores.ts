@@ -6,6 +6,7 @@ import {
     getKeyValueStore,
     hydrateKeyValueStores,
 } from "./index";
+import { checkpointStoreId, migratePlaybackCheckpoint } from "./playbackCheckpoint";
 import { migrateLegacyMMKVStore } from "../getOrCreateMMKV";
 
 /**
@@ -70,6 +71,7 @@ export function setupKeyValueStores(): Promise<void> {
         [...EAGER_STORE_IDS, ...CACHE_STORE_IDS].forEach(id =>
             getKeyValueStore(id),
         );
+        const checkpoint = getKeyValueStore(checkpointStoreId);
         await hydrateKeyValueStores();
 
         // hydrate 完成后才能判断目标是否已有数据，因此迁移放在这里。
@@ -90,6 +92,7 @@ export function setupKeyValueStores(): Promise<void> {
                 migrateLegacyMMKVStore(id, true).catch(() => null),
             ),
         ]);
+        await migratePlaybackCheckpoint(getKeyValueStore("App.PersistStatus"), checkpoint);
     })().catch(error => {
         ready = null;
         throw error;

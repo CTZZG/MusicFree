@@ -2,7 +2,8 @@ import getOrCreateMMKV, { prepareKeyValueStore } from "@/utils/getOrCreateMMKV.t
 import { sheetStoreMerge } from "@/utils/keyValueStore/legacyMerge";
 import { InteractionManager } from "react-native";
 import { SortType } from "@/constants/commonConst.ts";
-import { safeParse, safeStringify } from "@/utils/jsonUtil";
+import { StoreReadError } from "@/utils/keyValueStore/readError";
+import { safeParse } from "@/utils/jsonUtil";
 
 /**
  * 确保某个歌单 store 已从磁盘载入，并且旧 MMKV 里的数据已经搬过来。
@@ -19,14 +20,29 @@ export async function ensureSheetStorageReady(key: string) {
 function getStorageData(key: string) {
     const mmkv = getOrCreateMMKV(`LocalSheet.${key}`);
 
-    return safeParse(mmkv.getString("data"));
+    const raw = mmkv.getString("data");
+    if (raw === undefined && !mmkv.contains("data")) return null;
+    const value = safeParse(raw);
+    if (!Array.isArray(value)) throw new StoreReadError(`LocalSheet.${key}`, "invalid-sheet-data");
+    return value;
 }
 
-async function setStorageData(key: string, value: any) {
-    return InteractionManager.runAfterInteractions(() => {
-        const mmkv = getOrCreateMMKV(`LocalSheet.${key}`);
-        mmkv.set("data", safeStringify(value));
+async function setStorageData(key: string, value: any, durable = false) {
+    const mmkv = getOrCreateMMKV(`LocalSheet.${key}`);
+    const raw = JSON.stringify(value);
+    let previous: string | undefined;
+    await InteractionManager.runAfterInteractions(() => {
+        previous = mmkv.getString("data");
+        mmkv.set("data", raw);
     });
+    if (durable && !await mmkv.flush()) {
+        // Do not let a queued retry publish an index change reported as failed.
+        if (mmkv.getString("data") === raw) {
+            if (previous === undefined) mmkv.delete("data");
+            else mmkv.set("data", previous);
+        }
+        throw new Error("Could not save playlist data");
+    }
 }
 
 function removeStorageData(key: string) {
@@ -39,13 +55,13 @@ function removeStorageData(key: string) {
  * @param sheets 歌单数据
  */
 async function setSheets(sheets: IMusic.IMusicSheetItemBase[]) {
-    return await setStorageData("music-sheets", sheets);
+    return await setStorageData("music-sheets", sheets, true);
 }
 
 /**
  * 获取歌单的基本信息
  */
-function getSheets(): IMusic.IMusicSheetItemBase[] {
+function getSheets(): IMusic.IMusicSheetItemBase[] | null {
     return getStorageData("music-sheets");
 }
 
@@ -60,7 +76,7 @@ async function setStarredSheets(sheets: IMusic.IMusicSheetItemBase[]) {
 /**
  * 获取歌单的基本信息
  */
-function getStarredSheets(): IMusic.IMusicSheetItem[] {
+function getStarredSheets(): IMusic.IMusicSheetItem[] | null {
     return getStorageData("starred-sheets");
 }
 
@@ -69,8 +85,8 @@ function getStarredSheets(): IMusic.IMusicSheetItem[] {
  * @param sheetId 歌单id
  * @param musicList 歌曲列表
  */
-async function setMusicList(sheetId: string, musicList: IMusic.IMusicItem[]) {
-    return await setStorageData(sheetId, musicList);
+async function setMusicList(sheetId: string, musicList: IMusic.IMusicItem[], durable = false) {
+    return await setStorageData(sheetId, musicList, durable);
 }
 
 /**
@@ -78,7 +94,7 @@ async function setMusicList(sheetId: string, musicList: IMusic.IMusicItem[]) {
  * @param sheetId 歌单id
  * @returns 歌曲列表
  */
-function getMusicList(sheetId: string): IMusic.IMusicItem[] {
+function getMusicList(sheetId: string): IMusic.IMusicItem[] | null {
     return getStorageData(sheetId);
 }
 

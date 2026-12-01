@@ -89,7 +89,9 @@ export function setKeyValueStorePersistenceForTests(
 export function getKeyValueStore(storeId: string): KeyValueStore {
     let store = stores.get(storeId);
     if (!store) {
-        store = new KeyValueStore(storeId, persistence, storeOptions);
+        store = new KeyValueStore(storeId, persistence, {
+            ...storeOptions, rebuildOnCorruption: storeId === "plugin.cache",
+        });
         stores.set(storeId, store);
         // 立即开始 hydrate。同步读在 hydrate 完成前返回 undefined，因此
         // bootstrap 必须先 await hydrateKeyValueStores() 再读配置。

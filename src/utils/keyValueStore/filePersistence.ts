@@ -180,6 +180,17 @@ export function createFilePersistence(): IStorePersistence {
             return null;
         },
         readBackup: readFallback,
+        async quarantineMalformed(storeId) {
+            const primary = storePath(storeId);
+            for (const path of [primary, primary + ".bak", primary + ".tmp"]) {
+                if (await RNFS.exists(path)) {
+                    const quarantine = path + ".corrupt";
+                    if (await RNFS.exists(quarantine)) await RNFS.unlink(quarantine);
+                    await RNFS.moveFile(path, quarantine);
+                }
+            }
+            recoveredFrom.delete(storeId);
+        },
         getRecoverySource(storeId) {
             const source = recoveredFrom.get(storeId);
             return source?.endsWith(".bak") ? "backup" : source?.endsWith(".tmp") ? "temporary" : undefined;

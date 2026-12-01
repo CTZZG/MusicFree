@@ -35,7 +35,9 @@ mv_pause() {
 mv_record_session() { session > "$OUT/mv/session-$1.json"; }
 mv_persist() {
     # Filter before writing an artifact. No raw App.PersistStatus or plugin variables are uploaded.
-    adb shell cat "'$(kv_path App.PersistStatus)'" | python3 -I "$HERE/mv/evidence.py" persist > "$OUT/mv/persist-$1.json"
+    python3 -I "$HERE/mv/evidence.py" persist \
+        <(adb shell cat "'$(kv_path App.PersistStatus)'") \
+        <(adb shell cat "'$(kv_path App.PlaybackCheckpoint)'") > "$OUT/mv/persist-$1.json"
 }
 mv_seek() {
     local fraction=$1 tag=$2 x y
