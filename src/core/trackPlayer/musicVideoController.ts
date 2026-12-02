@@ -361,10 +361,10 @@ export default class MusicVideoController {
                     options.mobileApproved === true ||
                     this.mobileApproved,
             );
+            this.guard(request, session.key, true);
             if (networkPolicy === "allow-metered") {
                 this.mobileApproved = true;
             }
-            this.guard(request, session.key, true);
             stage = "source";
             const resolved = await this.deps.sources.resolve(
                 candidate,

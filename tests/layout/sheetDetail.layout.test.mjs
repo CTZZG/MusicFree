@@ -157,6 +157,7 @@ function renderDetail(env, route, {state = 'FINISHED', musicList = SONGS} = {}) 
         '@/core/musicSheet': strictStub('@/core/musicSheet', {
             default: {
                 defaultSheet: {id: 'favorite'},
+                isUnavailable: () => false,
                 starMusicSheet: noop,
                 unstarMusicSheet: noop,
                 removeMusic: noop,

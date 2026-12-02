@@ -107,6 +107,7 @@ function legacyMMKV() {
 async function openSheets(storage: ReturnType<typeof boot>["storage"]) {
     await storage.hydrateSheetIndex();
     const sheets = storage.getSheets();
+    if (!sheets) throw new Error("Missing migrated sheet index");
     await Promise.all(sheets.map(sheet => storage.hydrateSheet(sheet.id)));
     return sheets;
 }
@@ -116,6 +117,19 @@ describe("upgrading from the MMKV storage", () => {
         legacyMMKV();
     });
 
+    it("distinguishes a damaged inner index from a new install and preserves favorite songs", async () => {
+        mockLegacy.clear();
+        const disk = new Map([
+            ["LocalSheet.music-sheets", encodeSnapshot({ data: { t: "s", v: "incomplete" } })],
+            ["LocalSheet.favorite", encodeSnapshot({ data: { t: "s", v: JSON.stringify([song("kept")]) } })],
+        ]);
+        const { storage } = boot(disk);
+        await storage.hydrateSheetIndex();
+        expect(() => storage.getSheets()).toThrow("LocalSheet.music-sheets");
+        await storage.hydrateSheet("favorite");
+        expect(storage.getMusicList("favorite")?.[0].id).toBe("kept");
+    });
+
     it("brings back sheets, starred sheets, songs and media extras", async () => {
         const disk = new Map<string, string>();
         const { storage, mediaExtra } = boot(disk);
@@ -123,9 +137,9 @@ describe("upgrading from the MMKV storage", () => {
         const sheets = await openSheets(storage);
 
         expect(sheets.map(sheet => sheet.id)).toEqual(["favorite", "road-trip"]);
-        expect(storage.getStarredSheets().map(sheet => sheet.id)).toEqual(["top-100"]);
-        expect(storage.getMusicList("favorite").map(item => item.id)).toEqual(["old-1"]);
-        expect(storage.getMusicList("road-trip").map(item => item.id)).toEqual(["trip-1", "trip-2"]);
+        expect(storage.getStarredSheets()?.map(sheet => sheet.id)).toEqual(["top-100"]);
+        expect(storage.getMusicList("favorite")?.map(item => item.id)).toEqual(["old-1"]);
+        expect(storage.getMusicList("road-trip")?.map(item => item.id)).toEqual(["trip-1", "trip-2"]);
         expect(storage.getSheetMeta("favorite", "sort")).toBe("title");
 
         mediaExtra.getMediaExtra(song("old-1")); // 第一次访问触发载入
@@ -173,9 +187,9 @@ describe("upgrading from the MMKV storage", () => {
 
         expect(sheets.map(sheet => sheet.id)).toEqual(["favorite", "road-trip", "after-upgrade"]);
         expect(sheets[0].coverImg).toBe("new.jpg");
-        expect(storage.getMusicList("favorite").map(item => item.id)).toEqual(["new-1", "old-1"]);
+        expect(storage.getMusicList("favorite")?.map(item => item.id)).toEqual(["new-1", "old-1"]);
         expect(storage.getSheetMeta("favorite", "sort")).toBe("time");
-        expect(storage.getMusicList("road-trip").map(item => item.id)).toEqual(["trip-1", "trip-2"]);
+        expect(storage.getMusicList("road-trip")?.map(item => item.id)).toEqual(["trip-1", "trip-2"]);
 
         mediaExtra.getMediaExtra(song("old-1"));
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -202,7 +216,7 @@ describe("upgrading from the MMKV storage", () => {
         const second = boot(disk);
         await openSheets(second.storage);
 
-        expect(second.storage.getMusicList("road-trip").map(item => item.id)).toEqual(["trip-2"]);
+        expect(second.storage.getMusicList("road-trip")?.map(item => item.id)).toEqual(["trip-2"]);
     });
 
     // 复核 1ec0114c（P2）：读盘、迁移是异步的。第一次访问就删掉附加信息（或卸载

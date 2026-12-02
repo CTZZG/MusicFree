@@ -2,6 +2,7 @@ import RNFS from "react-native-fs";
 
 import type { IStorePersistence } from "./types";
 import { decodeSnapshot } from "./snapshotCodec";
+import { checkpointStoreId } from "./playbackCheckpoint";
 
 /**
  * 键值存储的落盘目录。
@@ -123,10 +124,16 @@ async function ensureDir() {
     }
 }
 
+async function quarantineFile(path: string) {
+    const quarantine = path + ".corrupt";
+    if (await RNFS.exists(quarantine)) await RNFS.unlink(quarantine);
+    await RNFS.moveFile(path, quarantine);
+}
+
 export function createFilePersistence(): IStorePersistence {
     // Recovery reads must retain their good source until a new primary commits.
     const recoveredFrom = new Map<string, string>();
-    async function readFallback(storeId: string) {
+    async function readFallback(storeId: string, firstCheckpoint = false) {
         const filePath = storePath(storeId);
         recoveredFrom.delete(storeId);
         let malformed: string | null = null;
@@ -137,6 +144,13 @@ export function createFilePersistence(): IStorePersistence {
                 if (decoded.recovered) {
                     // Do not bypass a newer format, even for an older valid temp.
                     if (decoded.reason?.startsWith("unsupported-version:")) return contents;
+                    // A truncated first checkpoint has no published predecessor. The
+                    // migration still owns its original fields until its first flush succeeds.
+                    if (firstCheckpoint && malformed === null && candidate === `${filePath}.tmp` &&
+                        decoded.reason === "invalid-json") {
+                        await quarantineFile(candidate);
+                        return null;
+                    }
                     malformed ??= contents;
                     continue;
                 }
@@ -156,7 +170,7 @@ export function createFilePersistence(): IStorePersistence {
                 recoveredFrom.delete(storeId);
                 return await RNFS.readFile(filePath, "utf8");
             }
-            const fallback = await readFallback(storeId);
+            const fallback = await readFallback(storeId, storeId === checkpointStoreId);
             if (fallback !== null) return fallback;
             // 新文件还没有：把旧版本写下的内容接过来，下次写入新文件后删掉旧的
             const legacy = legacyLocation(storeId);
@@ -180,6 +194,13 @@ export function createFilePersistence(): IStorePersistence {
             return null;
         },
         readBackup: readFallback,
+        async quarantineMalformed(storeId) {
+            const primary = storePath(storeId);
+            for (const path of [primary, primary + ".bak", primary + ".tmp"]) {
+                if (await RNFS.exists(path)) await quarantineFile(path);
+            }
+            recoveredFrom.delete(storeId);
+        },
         getRecoverySource(storeId) {
             const source = recoveredFrom.get(storeId);
             return source?.endsWith(".bak") ? "backup" : source?.endsWith(".tmp") ? "temporary" : undefined;

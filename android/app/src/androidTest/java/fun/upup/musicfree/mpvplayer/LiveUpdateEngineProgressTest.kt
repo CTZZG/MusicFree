@@ -17,6 +17,7 @@ import dev.jdtech.mpv.MPVLib
 import java.io.DataOutputStream
 import java.io.File
 import java.lang.reflect.Proxy
+import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -104,17 +105,19 @@ class LiveUpdateEngineProgressTest {
         val respond = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!FixtureMediaOrigin.accepts(request, "/missing.mp4")) return MockResponse().setResponseCode(400)
                 requested.countDown()
                 check(respond.await(8, TimeUnit.SECONDS)) { "404 test response was not released" }
                 return MockResponse().setResponseCode(404)
             }
         }
-        server.start()
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
         try {
-            val url = server.url("/missing.mp4").toString()
+            onMain { FixtureMediaOrigin.routePlayer(engine, server) }
+            val url = FixtureMediaOrigin.url("/missing.mp4")
             val started = SystemClock.elapsedRealtime()
             val captured = (call { requireNotNull(module).loadAndPlay(JavaOnlyMap.of(
-                "url", url, "mediaId", "raw-progress", "loadGeneration", 2.0,
+                "url", url, "allowInsecureHttpPlayback", true, "mediaId", "raw-progress", "loadGeneration", 2.0,
                 "autoPlay", false, "renditionKind", "mv", "positionMode", "start-zero",
                 "expectedMediaId", "raw-progress", "expectedLoadGeneration", 1.0,
             ), it) } as Number).toDouble()

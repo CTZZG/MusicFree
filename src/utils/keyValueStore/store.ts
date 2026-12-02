@@ -14,6 +14,7 @@ import type {
 } from "./types";
 
 export interface IKeyValueStoreOptions extends IWriteSchedulerOptions {
+    rebuildOnCorruption?: boolean;
     now?: () => number;
     setTimer?: (handler: () => void, delayMs: number) => any;
     clearTimer?: (handle: any) => void;
@@ -95,7 +96,7 @@ export default class KeyValueStore implements IKeyValueStore {
             try {
                 const raw = await this.persistence.read(this.storeId);
                 let decoded = decodeSnapshot(raw);
-                let recoveryReason = this.persistence.getRecoverySource?.(this.storeId);
+                let recoveryReason: string | undefined = this.persistence.getRecoverySource?.(this.storeId);
                 if (decoded.recovered) {
                     const reason = decoded.reason ?? "invalid-snapshot";
                     // An older app must not roll a future schema back to its old .bak.
@@ -104,11 +105,16 @@ export default class KeyValueStore implements IKeyValueStore {
                     }
                     const backup = await this.persistence.readBackup?.(this.storeId);
                     const previous = decodeSnapshot(backup);
-                    if (backup == null || previous.recovered) {
-                        throw new StoreReadError(this.storeId, reason);
+                    if (backup != null && !previous.recovered) {
+                        decoded = previous;
+                        recoveryReason = this.persistence.getRecoverySource?.(this.storeId) ?? "backup";
+                    } else if (this.options.rebuildOnCorruption && !previous.reason?.startsWith("unsupported-version:")) {
+                        await this.persistence.quarantineMalformed?.(this.storeId);
+                        decoded = { entries: { [MIGRATION_FLAG_KEY]: { t: "s", v: "rebuild" } }, recovered: false };
+                        recoveryReason = "cache-rebuild";
+                    } else {
+                        throw new StoreReadError(this.storeId, previous.reason ?? reason);
                     }
-                    decoded = previous;
-                    recoveryReason = this.persistence.getRecoverySource?.(this.storeId) ?? "backup";
                 }
                 if (recoveryReason) this.options.onRecover?.({
                     storeId: this.storeId, reason: `snapshot-restored:${recoveryReason}`,

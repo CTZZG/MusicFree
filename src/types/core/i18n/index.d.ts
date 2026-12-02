@@ -530,6 +530,7 @@ export interface ILanguageData {
     "sheetDetail.sortMusicOption.oldest": string; // 最旧
     "sheetDetail.deleteSheet": string; // 删除歌单
     "sheetDetail.deleteSheetContent": string; // 确定删除该歌单吗？
+    "sheetDetail.readFailedHint": string;
     "sheetDetail.favoriteEmptyHint": string;
     "sheetDetail.syncPlaylist": string; // 歌单同步
 

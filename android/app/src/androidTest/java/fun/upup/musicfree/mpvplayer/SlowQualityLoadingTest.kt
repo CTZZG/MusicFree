@@ -184,6 +184,7 @@ class SlowQualityLoadingTest {
         server = controlled
         controlled.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!FixtureMediaOrigin.accepts(request, "/replacement.wav")) return MockResponse().setResponseCode(400)
                 requestStarted.countDown()
                 if (!releaseResponse.await(45, TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
                 val range = request.getHeader("Range")
@@ -197,7 +198,8 @@ class SlowQualityLoadingTest {
         }
         controlled.start(InetAddress.getByName("127.0.0.1"), 0)
         val fallback = requireNotNull(engine.getPropertyDouble("time-pos"))
-        val map = payload(controlled.url("/replacement.wav").toString(), 2.0)
+        onMain { FixtureMediaOrigin.routePlayer(engine, controlled) }
+        val map = payload(FixtureMediaOrigin.url("/replacement.wav"), 2.0)
         map.putDouble("preservePositionFallback", fallback)
         target = (call { requireNotNull(module).loadAndPlay(map, it) } as Number).toDouble()
         assertTrue("engine requested the real HTTP file", requestStarted.await(5, TimeUnit.SECONDS))

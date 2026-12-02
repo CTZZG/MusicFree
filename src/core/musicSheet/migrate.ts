@@ -18,21 +18,25 @@ export default async function migrate() {
             return;
         }
 
+        const copiedIds: string[] = [];
+        for (const sheet of musicSheets) {
+            const musicList = await oldGetStorage(sheet.id);
+            if (!Array.isArray(musicList)) continue;
+            await storage.setMusicList(sheet.id, musicList, true);
+            copiedIds.push(sheet.id);
+        }
         await storage.setSheets(musicSheets);
         await AsyncStorage.removeItem("music-sheets");
-        for (let sheet of musicSheets) {
-            const musicList = await oldGetStorage(sheet.id);
-            await storage.setMusicList(sheet.id, musicList);
-            await AsyncStorage.removeItem(sheet.id);
-        }
+        for (const id of copiedIds) await AsyncStorage.removeItem(id);
         appMeta.setMusicSheetVersion(1);
     } catch (e) {
         console.warn("升级失败", e);
+        throw e;
     }
 }
 
 export const migrateV2 = {
-    migrate(sheetId: string, musicItems: IMusic.IMusicItem[]) {
+    async migrate(sheetId: string, musicItems: IMusic.IMusicItem[]) {
         const dbUpdated = appMeta.musicSheetVersion === 2;
         if (dbUpdated) {
             return;
@@ -47,7 +51,7 @@ export const migrateV2 = {
             }
         });
         if (dirty) {
-            storage.setMusicList(sheetId, musicItems);
+            await storage.setMusicList(sheetId, musicItems, true);
         }
     },
     done() {

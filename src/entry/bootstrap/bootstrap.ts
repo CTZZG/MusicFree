@@ -59,8 +59,11 @@ MusicSheet.injectDependencies(Config);
 telemetry.injectDependencies(Config);
 
 
+const pendingImports = new Set<string>();
+
 async function bootstrapImpl() {
-    setProtectedExternalImportPathsProvider(function* () {
+    function* importReferences() {
+        yield* pendingImports;
         for (const item of [
             TrackPlayer.currentMusic,
             ...TrackPlayer.playList,
@@ -72,7 +75,12 @@ async function bootstrapImpl() {
                 yield item.url;
             }
         }
-    });
+        for (const item of MusicSheet.savedSongs()) {
+            yield getLocalPath(item);
+            yield item.url;
+        }
+    }
+    setProtectedExternalImportPathsProvider(() => MusicSheet.importReferencesReady ? importReferences() : null);
     await SplashScreen.preventAutoHideAsync()
         .then(result =>
             console.log(
@@ -327,7 +335,7 @@ async function extraMakeup() {
         return mimeType ? extensions[mimeType.toLowerCase()] ?? ".audio" : ".audio";
     }
 
-    async function materializeExternalMedia(url: string) {
+    async function materializeExternalMedia(url: string, protect: (path: string) => void) {
         if (!url.startsWith("content://")) {
             return url;
         }
@@ -338,17 +346,24 @@ async function extraMakeup() {
         const safeName = escapeCharacter(rawName).slice(-180);
         const destination =
             `${pathConst.basePath}/imports/${Date.now()}-${safeName}`;
+        protect(destination);
         await StorageUri.copyToApp(url, destination);
         return addFileScheme(destination);
     }
 
     async function importAndPlayExternalMedia(url: string) {
-        const localUrl = await materializeExternalMedia(url);
-        const musicItem = await PluginManager.getByHash(
-            localPluginHash,
-        )?.instance?.importMusicItem?.(localUrl);
-        if (musicItem) {
-            await TrackPlayer.play(musicItem, true);
+        let pendingPath: string | undefined;
+        try {
+            const localUrl = await materializeExternalMedia(url, path => {
+                pendingPath = path;
+                pendingImports.add(path);
+            });
+            const musicItem = await PluginManager.getByHash(
+                localPluginHash,
+            )?.instance?.importMusicItem?.(localUrl);
+            if (musicItem) await TrackPlayer.play(musicItem, true);
+        } finally {
+            if (pendingPath) pendingImports.delete(pendingPath);
         }
     }
 

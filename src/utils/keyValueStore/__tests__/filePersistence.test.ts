@@ -91,6 +91,36 @@ beforeEach(() => {
     files.clear();
 });
 
+describe("interrupted first playback checkpoint", () => {
+    const id = "App.PlaybackCheckpoint";
+    const primary = `${KV_STORE_DIR}/${id}.json`;
+    const partial = "{\"version\":";
+    const temporary = primary + ".tmp";
+
+    it("keeps the unfinished bytes for diagnosis and lets migration retry", async () => {
+        files.set(temporary, partial);
+        expect(await createFilePersistence().read(id)).toBeNull();
+        expect(files.get(temporary + ".corrupt")).toBe(partial);
+        expect(files.has(temporary)).toBe(false);
+    });
+
+    it("leaves a committed or versioned snapshot under the regular recovery rules", async () => {
+        const future = JSON.stringify({ version: 2, entries: {} });
+        const reader = createFilePersistence();
+        files.set(temporary, future);
+        expect(await reader.read(id)).toBe(future);
+        files.set(temporary, partial);
+        files.set(primary + ".bak", partial);
+        expect(await reader.read(id)).toBe(partial);
+        expect(files.get(temporary)).toBe(partial);
+        files.delete(primary + ".bak");
+        files.set(primary, partial);
+        expect(await reader.read(id)).toBe(partial);
+        expect(await reader.readBackup!(id)).toBe(partial);
+        expect(files.has(temporary + ".corrupt")).toBe(false);
+    });
+});
+
 describe("文件存储（Android 的 react-native-fs）", () => {
     it("插件名带空格和中文的附加信息，重启后读得回来", async () => {
         await createFilePersistence().write("MediaExtra.E2E 测试源 A", "saved");
