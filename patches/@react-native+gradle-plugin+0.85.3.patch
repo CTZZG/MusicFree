@@ -1,0 +1,17 @@
+diff --git a/node_modules/@react-native/gradle-plugin/settings.gradle.kts b/node_modules/@react-native/gradle-plugin/settings.gradle.kts
+--- a/node_modules/@react-native/gradle-plugin/settings.gradle.kts
++++ b/node_modules/@react-native/gradle-plugin/settings.gradle.kts
+@@ -9,2 +9,13 @@
+   repositories {
++    if (System.getenv("GITHUB_ACTIONS") == "true") {
++      // Foojay resolves Gson before the app's repositories are available.
++      maven {
++        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
++        content {
++          includeVersion("com.google.code.gson", "gson", "2.9.1")
++          includeVersion("com.google.code.gson", "gson-parent", "2.9.1")
++          includeVersion("org.sonatype.oss", "oss-parent", "9")
++        }
++      }
++    }
+     mavenCentral()
