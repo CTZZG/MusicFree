@@ -49,6 +49,8 @@ export interface ILanguageData {
     "lyricEditor.discard": string;
     "lyricEditor.discardAction": string;
     "lyricEditor.loadFailed": string;
+    "backupAndResume.importOriginal": string;
+    "backupAndResume.expectedOriginalFile": string;
     "backupAndResume.upstreamPreview": string;
     "backupAndResume.legacyPath": string;
     "common.cancel": string; // 取消
@@ -914,6 +916,8 @@ export interface ILanguageData {
     "backupAndResume.resumeMode.overwrite": string; // 覆盖
 
     // 基本设置相关
+    "basicSettings.addPlaybackWidget": string;
+    "basicSettings.playbackWidgetPicker": string;
     "basicSettings.common": string; // 通用
     "basicSettings.maxHistoryLength": string; // 最大历史记录长度
     "basicSettings.musicDetailDefault": string; // 音乐详情默认

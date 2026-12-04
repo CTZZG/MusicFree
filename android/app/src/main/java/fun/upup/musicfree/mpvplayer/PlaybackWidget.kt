@@ -51,7 +51,7 @@ class PlaybackWidget : AppWidgetProvider() {
             val playing = track?.playing == true
             views.setImageViewResource(R.id.widget_toggle, if (playing) R.drawable.ic_notification_pause else R.drawable.ic_notification_play)
             views.setContentDescription(R.id.widget_toggle, context.getString(if (playing) R.string.widget_pause else R.string.widget_play))
-            val buttons = mapOf(R.id.widget_root to "open", R.id.widget_previous to "previous", R.id.widget_toggle to "toggle", R.id.widget_next to "next")
+            val buttons = mapOf(R.id.widget_root to "open", R.id.widget_cover to "open", R.id.widget_previous to "previous", R.id.widget_toggle to "toggle", R.id.widget_next to "next")
             for ((view, action) in buttons) {
                 val intent = Intent(context, WidgetActionActivity::class.java).setAction(action)
                 views.setOnClickPendingIntent(view, PendingIntent.getActivity(context, view, intent, PendingIntent.FLAG_IMMUTABLE))

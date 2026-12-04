@@ -1,0 +1,8 @@
+appId: fun.upup.musicfree
+---
+- tapOn: "设置"
+- tapOn: "基本设置"
+- scrollUntilVisible:
+    element: "添加桌面播放条"
+    direction: DOWN
+- tapOn: "添加桌面播放条"

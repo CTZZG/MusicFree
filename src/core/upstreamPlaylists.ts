@@ -5,6 +5,7 @@ export interface UpstreamImportSummary {
     invalid: number;
     localOnly: number;
     missingPlatforms: string[];
+    missingSourceSongs: number;
     otherSections: number;
 }
 
@@ -33,12 +34,13 @@ export function readUpstreamPlaylists(
         throw new Error("Invalid favorite playlist in MusicFree backup");
     }
     const summary: UpstreamImportSummary = {
-        duplicates: 0, invalid: 0, localOnly: 0, missingPlatforms: [],
+        duplicates: 0, invalid: 0, localOnly: 0, missingPlatforms: [], missingSourceSongs: 0,
         otherSections: Object.keys(sections).filter(key => key !== "musicSheets").length,
     };
     const sheets: IMusic.IMusicSheetItem[] = [];
     const sheetIds = new Set<string>();
-    const platforms = new Set<string>();
+    const available = new Map<string, boolean>();
+    const missingSongs = new Set<string>();
     for (const raw of input) {
         if (!record(raw) || typeof raw.id !== "string" || !raw.id.trim() ||
             !Array.isArray(raw.musicList) || sheetIds.has(raw.id)) {
@@ -71,7 +73,8 @@ export function readUpstreamPlaylists(
                 continue;
             }
             keys.add(key);
-            platforms.add(platform);
+            if (!available.has(platform)) available.set(platform, hasPlugin(platform));
+            if (!available.get(platform)) missingSongs.add(key);
             musicList.push(song);
         }
         const sort = raw.sortMode;
@@ -83,6 +86,7 @@ export function readUpstreamPlaylists(
             $backupSortType: sort === "title" || sort === "artist" || sort === "album" ? sort : SortType.None,
         });
     }
-    summary.missingPlatforms = [...platforms].filter(platform => !hasPlugin(platform));
+    summary.missingPlatforms = [...available.keys()].filter(platform => !available.get(platform));
+    summary.missingSourceSongs = missingSongs.size;
     return { sheets, summary };
 }

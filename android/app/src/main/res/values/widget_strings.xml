@@ -1,4 +1,5 @@
 <resources>
+    <string name="widget_open">Open player</string>
     <string name="widget_name">Playback controls</string>
     <string name="widget_previous">Previous track</string>
     <string name="widget_play">Play</string>
