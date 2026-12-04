@@ -113,7 +113,26 @@ class RealJsEngineProgressTest {
         }
     }
 
-    @Test fun measureBackgroundUiAfterOverlayFault() {
+    @Test fun overlayFaultKeepsThePageAndSongActive() {
+        val longPath = audioUrl("ui-baseline.mp3", "192k")
+        clickText("歌曲: JS Flow B 歌手: E2E Artist")
+        awaitText { label(it).startsWith("音质：") }
+        val before = onMain { requireNotNull(engine.getPropertyDouble("time-pos")) }
+        click { label(it).startsWith("音质：") }
+        await("the actual panel boundary caught the injected render failure") {
+            shell("logcat -d -s ReactNativeJS").lineSequence().any { it.contains("E2E_OVERLAY_CAUGHT") && it.contains("SyntheticPlaylistOverlayFailure") }
+        }
+        await("same player advanced after the failure") {
+            onMain { engine.getPropertyString("path") == longPath &&
+                (engine.getPropertyDouble("time-pos") ?: 0.0) > before + 1.0 }
+        }
+        click { label(it) == "暂停" }
+        awaitEngine(longPath, true, "JS Flow B")
+        click { label(it) == "播放" }
+        awaitEngine(longPath, false, "JS Flow B")
+    }
+
+    @Test fun measureBackgroundUi() {
         val longPath = audioUrl("ui-baseline.mp3", "192k")
         val report = File(context.filesDir, "ui-baseline.jsonl")
         report.writeText("")
@@ -131,20 +150,6 @@ class RealJsEngineProgressTest {
         clickText("歌曲: JS Flow B 歌手: E2E Artist")
         awaitText { label(it).startsWith("音质：") }
         checkpoint("page")
-        val before = onMain { requireNotNull(engine.getPropertyDouble("time-pos")) }
-        click { label(it).startsWith("音质：") }
-        await("the actual panel boundary caught the injected render failure") {
-            shell("logcat -d -s ReactNativeJS").lineSequence().any { it.contains("E2E_OVERLAY_CAUGHT") && it.contains("SyntheticPlaylistOverlayFailure") }
-        }
-        await("same player advanced after the failure") {
-            onMain { engine.getPropertyString("path") == longPath &&
-                (engine.getPropertyDouble("time-pos") ?: 0.0) > before + 1.0 }
-        }
-        click { label(it) == "暂停" }
-        awaitEngine(longPath, true, "JS Flow B")
-        click { label(it) == "播放" }
-        awaitEngine(longPath, false, "JS Flow B")
-        checkpoint("beforeHome")
         assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
         await("Home visible") { automation.rootInActiveWindow?.packageName?.let { it != context.packageName } == true }
         checkpoint("home")

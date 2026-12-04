@@ -19,7 +19,13 @@ for _ in {1..60}; do
     sleep 1
 done
 curl -fsS http://127.0.0.1:8081/status
+adb shell settings put global stay_on_while_plugged_in 7
 adb logcat -c
-adb shell am instrument -w -r -e jsFlowRef "$E2E_TEST_SOURCE_SHA" -e class 'fun.upup.musicfree.mpvplayer.RealJsEngineProgressTest#measureBackgroundUiAfterOverlayFault' fun.upup.musicfree.test/androidx.test.runner.AndroidJUnitRunner > "$out/instrument.txt"
-grep -Fqx 'INSTRUMENTATION_STATUS_CODE: 0' <(tr -d '\r' < "$out/instrument.txt")
-grep -Fq 'OK (1 test)' "$out/instrument.txt"
+failed=0
+for method in overlayFaultKeepsThePageAndSongActive measureBackgroundUi; do
+    adb shell pm clear fun.upup.musicfree >/dev/null
+    adb shell am instrument -w -r -e jsFlowRef "$E2E_TEST_SOURCE_SHA" -e class "fun.upup.musicfree.mpvplayer.RealJsEngineProgressTest#$method" fun.upup.musicfree.test/androidx.test.runner.AndroidJUnitRunner > "$out/$method.txt" || failed=1
+    adb logcat -d -s ReactNativeJS E2EJSFlow TestRunner > "$out/$method-log.txt"
+    if ! grep -Fqx 'INSTRUMENTATION_STATUS_CODE: 0' <(tr -d '\r' < "$out/$method.txt") || ! grep -Fq 'OK (1 test)' "$out/$method.txt"; then failed=1; fi
+done
+exit "$failed"
