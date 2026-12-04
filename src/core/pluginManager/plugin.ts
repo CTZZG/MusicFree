@@ -23,6 +23,7 @@ import {
 } from "./plugin.utils";
 import notImplementedFunction from "@/utils/notImplementedFunction.ts";
 import axios from "axios";
+import { createPluginAxios } from "./pluginAxios";
 import bigInt from "big-integer";
 import * as cheerio from "cheerio";
 import { satisfies } from "compare-versions";
@@ -119,7 +120,6 @@ const safePackages: Record<string, any> = {
     // 真实 axios，与上游官方一致。受限 HTTP 客户端的强制 HTTPS 等约束会让
     // 大量官方可用的插件直接失效，而插件的价值就在兼容性；传输层的 SSRF
     // 防护由原生 PublicHttpsNetworkPolicy 的 Dns 过滤器兜底。
-    axios,
     cheerio,
     "crypto-js": CryptoJs,
     dayjs,
@@ -1547,7 +1547,7 @@ export class Plugin {
                 capabilityContext = createPluginCapabilityContext({
                     provisionalIdentity: sourceHash,
                     grantedCapabilities,
-                    safePackages,
+                    safePackages: { ...safePackages, axios: createPluginAxios(axios) },
                     storageStore: pluginStorageStore,
                     webdavModule: webdav,
                     // 绝大多数现存插件的榜单/歌单/封面接口仍是 http://，

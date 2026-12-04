@@ -101,6 +101,13 @@ export default function BackupSetting() {
     }
 
     function formatResumePreview(preview: IBackupPreview) {
+        if (preview.upstream) {
+            const { duplicates, invalid, localOnly, missingPlatforms, otherSections } = preview.upstream;
+            return t("backupAndResume.upstreamPreview", {
+                sheets: preview.musicSheetCount, songs: preview.musicCount, duplicates, invalid,
+                localOnly, missing: missingPlatforms.join(", ") || "—", other: otherSections,
+            });
+        }
         return [
             `${t("backupAndResume.resumeMode")}: ${getResumeModeTitle(
                 resumeMode as ResumeMode,
@@ -420,7 +427,7 @@ export default function BackupSetting() {
                     title:
                         item.type === "latest"
                             ? t("backupAndResume.webdavLatestBackup")
-                            : item.name,
+                            : item.type === "legacy" ? t("backupAndResume.legacyPath", { name: item.name }) : item.name,
                     icon:
                         item.type === "latest"
                             ? "save-outline" as const

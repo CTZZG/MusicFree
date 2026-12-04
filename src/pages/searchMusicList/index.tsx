@@ -53,7 +53,7 @@ export default function SearchMusicList() {
                     onChangeText={onChangeSearch}
                 />
             </AppBar>
-            <SearchResult result={result} musicSheet={musicSheet} />
+            <SearchResult result={result} collection={musicList ?? []} musicSheet={musicSheet} />
         </VerticalSafeAreaView>
     );
 }

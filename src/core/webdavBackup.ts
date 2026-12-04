@@ -17,7 +17,8 @@ type IWebdavAutoBackupCheckResult =
     | { action: "idle" }
     | { action: "skip"; reason: IWebdavAutoBackupSkipReason };
 
-const webdavRootPath = "/MusicFree";
+const legacyRoot = "/MusicFree";
+const webdavRootPath = "/MusicFree-mpv";
 const webdavLatestBackupPath = `${webdavRootPath}/MusicFreeBackup.json`;
 const webdavHistoryDir = `${webdavRootPath}/Backups`;
 const webdavHistoryKeepCount = 10;
@@ -44,7 +45,7 @@ interface IWebdavBackupFile {
 export interface IWebdavBackupCandidate {
     name: string;
     path: string;
-    type: "latest" | "history";
+    type: "latest" | "history" | "legacy";
 }
 
 export interface IWebdavBackupResult {
@@ -110,15 +111,18 @@ export async function hasConfiguredWebdav() {
 
 async function getWebdavHistoryBackups(
     client: WebdavClient,
+    directory = webdavHistoryDir,
 ) {
-    if (!(await client.exists(webdavHistoryDir))) {
+    if (!(await client.exists(directory))) {
         return [];
     }
     const contents = await client.getDirectoryContents(
-        webdavHistoryDir,
+        directory,
     ) as IWebdavBackupFile[];
     return contents
-        .filter(isWebdavHistoryBackupFile)
+        .filter(item => isWebdavHistoryBackupFile(item) &&
+            item.filename === directory + "/" + getWebdavBackupFileName(item) &&
+            !getWebdavBackupFileName(item).includes("/"))
         .sort((a, b) =>
             getWebdavBackupFileName(b)
                 .localeCompare(getWebdavBackupFileName(a)),
@@ -173,27 +177,30 @@ export async function backupToWebdav(raw = Backup.backup()): Promise<IWebdavBack
 
 export async function getWebdavBackupCandidates(): Promise<IWebdavBackupCandidate[]> {
     const client = await createConfiguredWebdavClient();
-    const candidates: IWebdavBackupCandidate[] = [];
-
-    if (await client.exists(webdavLatestBackupPath)) {
-        candidates.push({
-            name: "latest",
-            path: webdavLatestBackupPath,
-            type: "latest",
-        });
+    // The old directory can be absent or read-only on a shared WebDAV account.
+    // Report an inaccessible location only if neither root supplied a usable backup.
+    async function discover(root: string, legacy: boolean) {
+        const found: IWebdavBackupCandidate[] = [];
+        const latest = root + "/MusicFreeBackup.json";
+        if (await client.exists(latest)) {
+            found.push({ name: legacy ? "MusicFreeBackup.json" : "latest", path: latest, type: legacy ? "legacy" : "latest" });
+        }
+        for (const item of await getWebdavHistoryBackups(client, root + "/Backups")) {
+            if (item.filename) {
+                found.push({ name: getWebdavBackupFileName(item), path: item.filename, type: legacy ? "legacy" : "history" });
+            }
+        }
+        return found;
     }
 
-    const historyBackups = await getWebdavHistoryBackups(client);
-    historyBackups.forEach(item => {
-        if (item.filename) {
-            candidates.push({
-                name: getWebdavBackupFileName(item),
-                path: item.filename,
-                type: "history",
-            });
+    const locations = await Promise.allSettled([discover(webdavRootPath, false), discover(legacyRoot, true)]);
+    const candidates = locations.flatMap(result => result.status === "fulfilled" ? result.value : []);
+    for (const result of locations) {
+        if (result.status === "rejected") {
+            if (!candidates.length) throw result.reason;
+            errorLog("读取部分 WebDAV 备份目录失败", getSafeErrorMessage(result.reason));
         }
-    });
-
+    }
     return candidates;
 }
 

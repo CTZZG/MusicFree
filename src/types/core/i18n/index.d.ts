@@ -44,6 +44,13 @@ export interface ILanguageData {
     "common.setting": string; // 设置
     "common.language": string; // 语言
     "common.theme": string; // 主题
+    "panel.timingClose.extend": string;
+    "panel.timingClose.waitingForEnd": string;
+    "lyricEditor.discard": string;
+    "lyricEditor.discardAction": string;
+    "lyricEditor.loadFailed": string;
+    "backupAndResume.upstreamPreview": string;
+    "backupAndResume.legacyPath": string;
     "common.cancel": string; // 取消
     "common.about": string; // 关于
     "common.batchEdit": string; // 批量编辑
