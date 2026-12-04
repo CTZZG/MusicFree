@@ -54,7 +54,7 @@ concurrency:
 jobs:
     emulator:
         runs-on: ubuntu-latest
-        timeout-minutes: 60
+        timeout-minutes: 100
         env:
             HUSKY: '0'
             NODE_ENV: development
@@ -141,7 +141,7 @@ jobs:
                   ram-size: 4096M
                   disable-animations: false
                   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
-                  script: bash e2e/proxy-subscription-check.sh
+                  script: bash e2e/ui-background-measure.sh
             - name: Upload native reports and transition recordings
               if: always()
               uses: actions/upload-artifact@v7

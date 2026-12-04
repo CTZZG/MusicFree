@@ -4,7 +4,7 @@
 const BASE = "https://raw.githubusercontent.com/CTZZG/MusicFree";
 let requestId = 0;
 const songs = [
-    { id: "b", title: "JS Flow B", file: "tone-b.mp3" },
+    { id: "b", title: "JS Flow B", file: "ui-baseline.mp3" },
     { id: "c", title: "JS Flow C", file: "tone-c.mp3" },
     { id: "hang", title: "JS Flow Hang", file: "" },
 ];
@@ -29,7 +29,7 @@ module.exports = {
         const selected = match[2].toLowerCase() === "seed" ? songs.slice(0, 1) : songs;
         return { isEnd: true, data: selected.map(song => ({
             id: song.id, title: song.title, artist: "E2E Artist", album: "JS Flow",
-            duration: 180, e2eRef: match[1].toLowerCase(), e2eFile: song.file,
+            duration: song.id === "b" ? 1990 : 180, e2eRef: match[1].toLowerCase(), e2eFile: song.file,
         })) };
     },
     async getMediaSource(item, requestedQuality) {

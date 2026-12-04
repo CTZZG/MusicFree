@@ -1,3 +1,4 @@
+import { useCommitCounter } from "../../../e2e/ui-commit-observer";
 import React, { memo, useLayoutEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import FastImage from "../base/fastImage";
@@ -29,6 +30,7 @@ function MiniProgress() {
     const progress = useProgress();
     const { engineIsVideo: isVideo } = useMusicVideoView();
     const musicItem = useCurrentMusic();
+    useCommitCounter("mini", musicItem?.title, progress.position);
     const duration =
         progress.duration > 0 ? progress.duration : isVideo ? 0 : musicItem?.duration ?? 0;
     const ratio = duration

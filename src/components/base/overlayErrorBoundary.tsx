@@ -16,6 +16,7 @@ export default class OverlayErrorBoundary extends React.Component<Props, { faile
     }
 
     componentDidCatch(error: Error) {
+        console.log("E2E_OVERLAY_CAUGHT", this.props.name, error.message);
         try {
             errorLog("Overlay render", { name: this.props.name, error: redactCrashText(String(error.message)) });
         } finally {

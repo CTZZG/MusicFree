@@ -1,3 +1,4 @@
+import { useCommitCounter } from "../../../../../e2e/ui-commit-observer";
 import React, { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Slider from "@react-native-community/slider";
@@ -129,6 +130,7 @@ export default function SeekBar() {
     const progress = useProgress(1000);
     const { videoMode: isVideo, transitioning, owner, error } = useMusicVideoView();
     const musicItem = useCurrentMusic();
+    useCommitCounter("detail", musicItem?.title, progress.position);
     const { t } = useI18N();
     const [tmpProgress, setTmpProgress] = useState<number | null>(null);
     const slidingRef = useRef(false);

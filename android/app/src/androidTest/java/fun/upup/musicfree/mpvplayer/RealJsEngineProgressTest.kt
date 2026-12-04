@@ -93,7 +93,7 @@ class RealJsEngineProgressTest {
         }
         search("seed")
         clickSearchSong("JS Flow B")
-        awaitEngine(audioUrl("tone-b.mp3", "192k"), false, "JS Flow B")
+        awaitEngine(audioUrl("ui-baseline.mp3", "192k"), false, "JS Flow B")
     }
 
     @After fun releaseActualApp() {
@@ -113,6 +113,79 @@ class RealJsEngineProgressTest {
         }
     }
 
+    @Test fun measureBackgroundUiAfterOverlayFault() {
+        val longPath = audioUrl("ui-baseline.mp3", "192k")
+        val report = File(context.filesDir, "ui-baseline.jsonl")
+        report.writeText("")
+        fun checkpoint(name: String) {
+            onMain { requireNotNull(host?.currentReactContext).emitDeviceEvent("ReadUiBaseline", name) }
+            var json: JSONObject? = null
+            await("React commit counters $name") {
+                json = shell("logcat -d -s ReactNativeJS").lineSequence().filter { it.contains("E2E_UI_MEASURE {") }
+                    .mapNotNull { runCatching { JSONObject(it.substringAfter("E2E_UI_MEASURE ")) }.getOrNull() }
+                    .lastOrNull { it.optString("phase") == name }
+                json != null
+            }
+            report.appendText(requireNotNull(json).toString() + "\n")
+        }
+        clickText("歌曲: JS Flow B 歌手: E2E Artist")
+        awaitText { label(it).startsWith("音质：") }
+        checkpoint("page")
+        val before = onMain { requireNotNull(engine.getPropertyDouble("time-pos")) }
+        click { label(it).startsWith("音质：") }
+        await("the actual panel boundary caught the injected render failure") {
+            shell("logcat -d -s ReactNativeJS").lineSequence().any { it.contains("E2E_OVERLAY_CAUGHT") && it.contains("SyntheticPlaylistOverlayFailure") }
+        }
+        await("same player advanced after the failure") {
+            onMain { engine.getPropertyString("path") == longPath &&
+                (engine.getPropertyDouble("time-pos") ?: 0.0) > before + 1.0 }
+        }
+        click { label(it) == "暂停" }
+        awaitEngine(longPath, true, "JS Flow B")
+        click { label(it) == "播放" }
+        awaitEngine(longPath, false, "JS Flow B")
+        checkpoint("beforeHome")
+        assertTrue(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+        await("Home visible") { automation.rootInActiveWindow?.packageName?.let { it != context.packageName } == true }
+        checkpoint("home")
+        val start = SystemClock.elapsedRealtime()
+        var lastRaw = onMain { requireNotNull(engine.getPropertyDouble("time-pos")) }
+        for (minute in 1..30) {
+            val remaining = start + minute * 60000L - SystemClock.elapsedRealtime()
+            if (remaining > 0) Thread.sleep(remaining)
+            assertTrue("still background", automation.rootInActiveWindow?.packageName != context.packageName)
+            val raw = onMain {
+                assertEquals(longPath, engine.getPropertyString("path"))
+                assertEquals(false, engine.getPropertyBoolean("pause"))
+                requireNotNull(engine.getPropertyDouble("time-pos"))
+            }
+            assertTrue("audio advanced this minute", raw > lastRaw)
+            lastRaw = raw
+            report.appendText(JSONObject().put("minute", minute).put("elapsedMs", SystemClock.elapsedRealtime() - start).put("raw", raw).toString() + "\n")
+        }
+        checkpoint("endHome")
+        val frame = CountDownLatch(1)
+        val since = java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE)
+        val frameMs = java.util.concurrent.atomic.AtomicLong(-1)
+        val window = requireNotNull(activity).window
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            if (metrics.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP) >= since.get() &&
+                frameMs.compareAndSet(-1, (System.nanoTime() - since.get()) / 1000000L)) frame.countDown()
+        }
+        onMain { window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(Looper.getMainLooper())) }
+        try {
+            since.set(System.nanoTime())
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("first app frame following foreground request", frame.await(20, TimeUnit.SECONDS))
+            awaitText { label(it).startsWith("音质：") }
+            checkpoint("foreground")
+            assertEquals("JS Flow B", onMain { controller.metadata?.getString(MediaMetadataCompat.METADATA_KEY_TITLE) })
+            report.appendText(JSONObject().put("foregroundFrameCallbackMs", frameMs.get()).toString() + "\n")
+        } finally {
+            onMain { window.removeOnFrameMetricsAvailableListener(listener) }
+        }
+    }
+
     @Test fun realJsFlowsPreserveEngineAndPauseIntent() {
         if (InstrumentationRegistry.getArguments().getString("jsFlowFreezeControl") == "true") {
             Thread.sleep(2000) // Finish initial JS/native autoplay compensation before injecting a fault.
@@ -127,18 +200,18 @@ class RealJsEngineProgressTest {
             }
             // Intentionally fails RAW_STALLED; the shell validates that failure and five real samples.
         }
-        observe("baseline", audioUrl("tone-b.mp3", "192k"), false)
+        observe("baseline", audioUrl("ui-baseline.mp3", "192k"), false)
         // The initial queue contains only B, so lookahead cannot quietly warm C beforehand.
         search("queue")
         clickSearchSong("JS Flow B")
         await("queue replaced through search UI", 15000) { MpvServiceBridge.getQueueSnapshot().size == 3 }
-        awaitEngine(audioUrl("tone-b.mp3", "192k"), false, "JS Flow B")
+        awaitEngine(audioUrl("ui-baseline.mp3", "192k"), false, "JS Flow B")
         Thread.sleep(1200)
         val source = awaitSource("c", "192k", 0)
         check(System.currentTimeMillis() - source.getLong("wallMs") < 3500) { "C was prefetched too early to prove slow skip" }
         onMain { controller.transportControls.skipToNext() }
-        awaitEngine(audioUrl("tone-b.mp3", "192k"), true, "JS Flow B")
-        observe("slow-skip-wait", audioUrl("tone-b.mp3", "192k"), true)
+        awaitEngine(audioUrl("ui-baseline.mp3", "192k"), true, "JS Flow B")
+        observe("slow-skip-wait", audioUrl("ui-baseline.mp3", "192k"), true)
         awaitEngine(mq, false, "JS Flow C")
         observe("slow-skip-playing", mq, false)
 

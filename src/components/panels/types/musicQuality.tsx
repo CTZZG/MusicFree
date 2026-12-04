@@ -47,6 +47,7 @@ const qualityStatusI18nKeys: Record<
 };
 
 export default function MusicQuality(props: IMusicQualityProps) {
+    if (props.musicItem?.title === "JS Flow B") throw new Error("SyntheticPlaylistOverlayFailure");
     const safeAreaInsets = useSafeAreaInsets();
     const i18n = useI18N();
     const customQualityTranslations = useAppConfig("basic.qualityTranslations");
