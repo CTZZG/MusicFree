@@ -167,6 +167,20 @@ describe("WebDAV secure credential integration", () => {
         expect(mockClient.deleteFile).not.toHaveBeenCalled();
     });
 
+    it("prunes generated history files only, including when other backups sort first", async () => {
+        configureWebdav();
+        mockClient.exists.mockResolvedValue(true);
+        const dir = "/MusicFree-mpv/Backups/";
+        const names = Array.from({ length: 11 }, (_, i) => `MusicFreeBackup-2026-01-${String(i + 1).padStart(2, "0")}T00-00-00-000Z.json`);
+        mockClient.getDirectoryContents.mockResolvedValue([
+            ...names.map(basename => ({ basename, filename: dir + basename })),
+            { basename: "MusicFreeBackup-mine.json", filename: dir + "MusicFreeBackup-mine.json" },
+            { basename: names[0], filename: "/MusicFree/Backups/" + names[0] },
+        ]);
+        await backupToWebdav("{}");
+        expect(mockClient.deleteFile.mock.calls).toEqual([[dir + names[0]]]);
+    });
+
     it("can still select a current backup when access to the former directory is denied", async () => {
         configureWebdav();
         mockClient.exists.mockImplementation(async (path: string) => {

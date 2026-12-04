@@ -135,6 +135,7 @@ async function pruneWebdavBackupHistory(client: WebdavClient) {
 
         await Promise.all(
             backupFiles
+                .filter(item => /^MusicFreeBackup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/.test(getWebdavBackupFileName(item)))
                 .slice(webdavHistoryKeepCount)
                 .map(item => item.filename)
                 .filter((filename): filename is string => !!filename)
@@ -179,21 +180,20 @@ export async function getWebdavBackupCandidates(): Promise<IWebdavBackupCandidat
     const client = await createConfiguredWebdavClient();
     // The old directory can be absent or read-only on a shared WebDAV account.
     // Report an inaccessible location only if neither root supplied a usable backup.
-    async function discover(root: string, legacy: boolean) {
-        const found: IWebdavBackupCandidate[] = [];
-        const latest = root + "/MusicFreeBackup.json";
-        if (await client.exists(latest)) {
-            found.push({ name: legacy ? "MusicFreeBackup.json" : "latest", path: latest, type: legacy ? "legacy" : "latest" });
-        }
-        for (const item of await getWebdavHistoryBackups(client, root + "/Backups")) {
-            if (item.filename) {
-                found.push({ name: getWebdavBackupFileName(item), path: item.filename, type: legacy ? "legacy" : "history" });
-            }
-        }
-        return found;
+    async function latest(root: string, legacy: boolean): Promise<IWebdavBackupCandidate[]> {
+        const path = root + "/MusicFreeBackup.json";
+        if (!await client.exists(path)) return [];
+        return [{ name: legacy ? "MusicFreeBackup.json" : "latest", path, type: legacy ? "legacy" : "latest" }];
     }
-
-    const locations = await Promise.allSettled([discover(webdavRootPath, false), discover(legacyRoot, true)]);
+    async function history(root: string, legacy: boolean): Promise<IWebdavBackupCandidate[]> {
+        const items = await getWebdavHistoryBackups(client, root + "/Backups");
+        return items.flatMap(item => item.filename ? [{
+            name: getWebdavBackupFileName(item), path: item.filename, type: legacy ? "legacy" : "history",
+        }] : []);
+    }
+    const locations = await Promise.allSettled([
+        latest(webdavRootPath, false), history(webdavRootPath, false), latest(legacyRoot, true), history(legacyRoot, true),
+    ]);
     const candidates = locations.flatMap(result => result.status === "fulfilled" ? result.value : []);
     for (const result of locations) {
         if (result.status === "rejected") {

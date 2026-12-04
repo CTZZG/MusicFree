@@ -12,9 +12,9 @@ it("dismisses just the failing overlay and renders its replacement over the same
         throw new Error("render failed");
     };
     const page = (broken: boolean) => <>
-        <Text>Now playing</Text>
+        <Text testID="underlying">Now playing</Text>
         <OverlayErrorBoundary key={String(broken)} name="panel" onFailure={dismissed}>
-            {broken ? <Broken /> : <Text>Next panel</Text>}
+            {broken ? <Broken /> : <Text testID="replacement">Next panel</Text>}
         </OverlayErrorBoundary>
     </>;
     const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
@@ -23,14 +23,14 @@ it("dismisses just the failing overlay and renders its replacement over the same
         act(() => {
             tree = renderer.create(page(true));
         });
-        const underlying = tree!.root.findByType(Text);
+        const underlying = tree!.root.findByProps({ testID: "underlying" });
         expect(underlying.props.children).toBe("Now playing");
         expect(dismissed).toHaveBeenCalledTimes(1);
         act(() => {
             tree!.update(page(false));
         });
-        expect(tree!.root.findAllByType(Text)[0]).toBe(underlying);
-        expect(tree!.root.findAllByType(Text)[1].props.children).toBe("Next panel");
+        expect(tree!.root.findByProps({ testID: "underlying" })).toBe(underlying);
+        expect(tree!.root.findByProps({ testID: "replacement" }).props.children).toBe("Next panel");
     } finally {
         act(() => tree?.unmount());
         consoleError.mockRestore();
