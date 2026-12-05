@@ -27,14 +27,16 @@ run_widget_checks() {
     launcher=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME |
         tr -d '\r' | tail -1 | cut -d/ -f1)
     [[ "$launcher" =~ ^[[:alnum:].]+$ ]] || return 1
-    # The full round trip leaves A paused, returns to home and checks process continuity.
-    run_post_mv_roundtrip_for_all || return 1
     flow '桌面播放条：请求固定到桌面' widget-pin.yaml || return 1
     prepare_public_ui_observer || return 1
     widget_tap confirm pin-confirm || return 1
-    if ! adb shell dumpsys activity activities | grep 'mResumedActivity\|topResumedActivity' | grep -F "$launcher/" >/dev/null; then
-        adb shell input keyevent KEYCODE_HOME || return 1
-    fi
+    adb shell input keyevent KEYCODE_HOME || return 1
+    widget_node cover "" pinned || return 1
+    shot widget-pinned
+    pass '桌面播放条：系统固定' '已看到 Launcher 承载的播放条封面控件'
+    # Enter and exit a real MV with the widget already present, then observe the restored title.
+    run_post_mv_roundtrip_for_all || return 1
+    adb shell input keyevent KEYCODE_HOME || return 1
     widget_node title 'E2E MV Song A' after-mv || return 1
     shot widget-after-mv
     pass '桌面播放条：MV返回' '系统桌面确认固定，显示暂停的原曲 A'

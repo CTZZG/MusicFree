@@ -80,12 +80,17 @@ mv_ready_count() {
     adb logcat -d -v threadtime | python3 -I "$HERE/mv/evidence.py" count-ready
 }
 mv_start_video() {
-    local title=$1 tag=$2 entry_label=$3 before started deadline remaining
+    local title=$1 tag=$2 entry_label=$3 before started deadline remaining duration
     # The More sheet says "观看 MV"; the discovered cover shortcut says
     # "音乐视频". Keep the actual entry explicit instead of tapping a title.
     mv_tap "$entry_label" "$tag-open" || return 1
     before=$(mv_ready_count)
-    mv_tap "$title, E2E Artist, E2E 测试源 A" "$tag-select" || return 1
+    case "$tag" in
+        h264) duration=00:48 ;;
+        hevc) duration=00:24 ;;
+        *) return 1 ;;
+    esac
+    mv_tap "$title, E2E Artist, E2E 测试源 A, $duration, 观看 MV" "$tag-select" || return 1
     started=$(mv_clock_ms)
     deadline=$(( started + 15000 ))
     mv_wait_ready "$tag" "$before" "$deadline" || return 1
@@ -256,7 +261,7 @@ mv_app_scenarios() {
     shot mv-returned-audio
     pass 'MV：返回歌曲原停点' '在同一个mpv恢复原音频，稍后独立核对native捕获与ready'
     mv_tap '音乐视频' missing-open || return 1
-    mv_tap 'E2E Unavailable MV, E2E Artist, E2E 测试源 A' missing-select || return 1
+    mv_tap 'E2E Unavailable MV, E2E Artist, E2E 测试源 A, 观看 MV' missing-select || return 1
     mv_snapshot '更多操作' missing-restored || return 1
     wait_for_state PAUSED 'E2E MV Song A' 15 || return 1
     mv_record_session missing-restored
