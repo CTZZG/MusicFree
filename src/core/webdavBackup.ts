@@ -17,7 +17,8 @@ type IWebdavAutoBackupCheckResult =
     | { action: "idle" }
     | { action: "skip"; reason: IWebdavAutoBackupSkipReason };
 
-const webdavRootPath = "/MusicFree";
+const legacyRoot = "/MusicFree";
+const webdavRootPath = "/MusicFree-mpv";
 const webdavLatestBackupPath = `${webdavRootPath}/MusicFreeBackup.json`;
 const webdavHistoryDir = `${webdavRootPath}/Backups`;
 const webdavHistoryKeepCount = 10;
@@ -44,7 +45,7 @@ interface IWebdavBackupFile {
 export interface IWebdavBackupCandidate {
     name: string;
     path: string;
-    type: "latest" | "history";
+    type: "latest" | "history" | "legacy";
 }
 
 export interface IWebdavBackupResult {
@@ -110,15 +111,18 @@ export async function hasConfiguredWebdav() {
 
 async function getWebdavHistoryBackups(
     client: WebdavClient,
+    directory = webdavHistoryDir,
 ) {
-    if (!(await client.exists(webdavHistoryDir))) {
+    if (!(await client.exists(directory))) {
         return [];
     }
     const contents = await client.getDirectoryContents(
-        webdavHistoryDir,
+        directory,
     ) as IWebdavBackupFile[];
     return contents
-        .filter(isWebdavHistoryBackupFile)
+        .filter(item => isWebdavHistoryBackupFile(item) &&
+            item.filename === directory + "/" + getWebdavBackupFileName(item) &&
+            !getWebdavBackupFileName(item).includes("/"))
         .sort((a, b) =>
             getWebdavBackupFileName(b)
                 .localeCompare(getWebdavBackupFileName(a)),
@@ -131,6 +135,7 @@ async function pruneWebdavBackupHistory(client: WebdavClient) {
 
         await Promise.all(
             backupFiles
+                .filter(item => /^MusicFreeBackup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/.test(getWebdavBackupFileName(item)))
                 .slice(webdavHistoryKeepCount)
                 .map(item => item.filename)
                 .filter((filename): filename is string => !!filename)
@@ -173,27 +178,29 @@ export async function backupToWebdav(raw = Backup.backup()): Promise<IWebdavBack
 
 export async function getWebdavBackupCandidates(): Promise<IWebdavBackupCandidate[]> {
     const client = await createConfiguredWebdavClient();
-    const candidates: IWebdavBackupCandidate[] = [];
-
-    if (await client.exists(webdavLatestBackupPath)) {
-        candidates.push({
-            name: "latest",
-            path: webdavLatestBackupPath,
-            type: "latest",
-        });
+    // The old directory can be absent or read-only on a shared WebDAV account.
+    // Report an inaccessible location only if neither root supplied a usable backup.
+    async function latest(root: string, legacy: boolean): Promise<IWebdavBackupCandidate[]> {
+        const path = root + "/MusicFreeBackup.json";
+        if (!await client.exists(path)) return [];
+        return [{ name: legacy ? "MusicFreeBackup.json" : "latest", path, type: legacy ? "legacy" : "latest" }];
     }
-
-    const historyBackups = await getWebdavHistoryBackups(client);
-    historyBackups.forEach(item => {
-        if (item.filename) {
-            candidates.push({
-                name: getWebdavBackupFileName(item),
-                path: item.filename,
-                type: "history",
-            });
+    async function history(root: string, legacy: boolean): Promise<IWebdavBackupCandidate[]> {
+        const items = await getWebdavHistoryBackups(client, root + "/Backups");
+        return items.flatMap(item => item.filename ? [{
+            name: getWebdavBackupFileName(item), path: item.filename, type: legacy ? "legacy" : "history",
+        }] : []);
+    }
+    const locations = await Promise.allSettled([
+        latest(webdavRootPath, false), history(webdavRootPath, false), latest(legacyRoot, true), history(legacyRoot, true),
+    ]);
+    const candidates = locations.flatMap(result => result.status === "fulfilled" ? result.value : []);
+    for (const result of locations) {
+        if (result.status === "rejected") {
+            if (!candidates.length) throw result.reason;
+            errorLog("读取部分 WebDAV 备份目录失败", getSafeErrorMessage(result.reason));
         }
-    });
-
+    }
     return candidates;
 }
 

@@ -57,6 +57,12 @@
             </intent-filter>
         </service>
 
+      <receiver android:name=".mpvplayer.PlaybackWidget" android:exported="false" android:label="@string/widget_name">
+          <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+          <meta-data android:name="android.appwidget.provider" android:resource="@xml/playback_widget" />
+      </receiver>
+      <activity android:name=".mpvplayer.WidgetActionActivity" android:exported="false"
+          android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="" android:excludeFromRecents="true" />
       <activity
         android:name=".MainActivity"
         android:theme="@style/Theme.App.SplashScreen"
@@ -123,7 +129,9 @@
               <data android:scheme="file" />
               <data android:mimeType="*/*" />
               <data android:pathPattern=".*\\.m4a" />
+              <data android:pathPattern=".*\\.m4b" />
               <data android:pathPattern=".*\\.M4A" />
+              <data android:pathPattern=".*\\.M4B" />
           </intent-filter>
           <intent-filter>
               <action android:name="android.intent.action.VIEW" />
@@ -179,7 +187,9 @@
               <data android:scheme="content" />
               <data android:mimeType="*/*" />
               <data android:pathPattern=".*\\.m4a" />
+              <data android:pathPattern=".*\\.m4b" />
               <data android:pathPattern=".*\\.M4A" />
+              <data android:pathPattern=".*\\.M4B" />
           </intent-filter>          
           <intent-filter>
               <action android:name="android.intent.action.VIEW" />

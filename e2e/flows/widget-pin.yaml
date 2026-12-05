@@ -1,0 +1,16 @@
+appId: fun.upup.musicfree
+---
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible: "设置"
+          commands:
+            - back
+- tapOn: "设置"
+- tapOn: "基本设置"
+- scrollUntilVisible:
+    element: "添加桌面播放条"
+    direction: DOWN
+- tapOn: "添加桌面播放条"
