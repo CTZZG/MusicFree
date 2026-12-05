@@ -1,0 +1,8 @@
+PASS	安装 APK	MusicFree-0.15.1-caa6282-app-x86_64-release.apk
+PASS	启动后进入首页	
+PASS	确认外部插件安装请求 e2e-source-a.js	
+PASS	验证插件安装 e2e-source-a.js	E2E 测试源 A：已注册、启用，支持单曲搜索，SHA256符合固定源码
+PASS	确认外部插件安装请求 e2e-source-b.js	
+PASS	验证插件安装 e2e-source-b.js	E2E 测试源 B：已注册、启用，支持单曲搜索，SHA256符合固定源码
+PASS	桌面播放条：请求固定到桌面	
+FAIL	桌面播放条	操作或状态核对失败，见 widget 原始记录
