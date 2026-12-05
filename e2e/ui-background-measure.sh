@@ -25,6 +25,13 @@ failed=0
 for method in overlayFaultKeepsThePageAndSongActive measureBackgroundUi; do
     adb shell pm clear fun.upup.musicfree >/dev/null
     adb shell am instrument -w -r -e jsFlowRef "$E2E_TEST_SOURCE_SHA" -e class "fun.upup.musicfree.mpvplayer.RealJsEngineProgressTest#$method" fun.upup.musicfree.test/androidx.test.runner.AndroidJUnitRunner > "$out/$method.txt" || failed=1
+    if [ "$method" = overlayFaultKeepsThePageAndSongActive ]; then
+        for shot in overlay-developer-error overlay-recovered; do
+            if adb shell run-as fun.upup.musicfree test -s files/$shot.png; then
+                adb exec-out run-as fun.upup.musicfree cat files/$shot.png > "$out/$shot.png"
+            fi
+        done
+    fi
     adb logcat -d -s ReactNativeJS E2EJSFlow TestRunner > "$out/$method-log.txt"
     if ! grep -Fqx 'INSTRUMENTATION_STATUS_CODE: 0' <(tr -d '\r' < "$out/$method.txt") || ! grep -Fq 'OK (1 test)' "$out/$method.txt"; then failed=1; fi
 done

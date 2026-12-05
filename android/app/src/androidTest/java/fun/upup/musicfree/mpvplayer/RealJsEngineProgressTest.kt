@@ -126,10 +126,29 @@ class RealJsEngineProgressTest {
             onMain { engine.getPropertyString("path") == longPath &&
                 (engine.getPropertyDouble("time-pos") ?: 0.0) > before + 1.0 }
         }
+        // Development RN displays caught render errors in LogBox. Save and dismiss
+        // only the specific injected error before exercising the page underneath.
+        await("fault diagnostic or underlying player") {
+            findNode { label(it) == "SyntheticPlaylistOverlayFailure" } != null ||
+                findNode { label(it) == "暂停" } != null
+        }
+        if (findNode { label(it) == "SyntheticPlaylistOverlayFailure" } != null) {
+            val png = requireNotNull(automation.takeScreenshot())
+            File(context.filesDir, "overlay-developer-error.png").outputStream().use {
+                png.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            png.recycle()
+            clickText("Minimize")
+        }
         click { label(it) == "暂停" }
         awaitEngine(longPath, true, "JS Flow B")
         click { label(it) == "播放" }
         awaitEngine(longPath, false, "JS Flow B")
+        val recovered = requireNotNull(automation.takeScreenshot())
+        File(context.filesDir, "overlay-recovered.png").outputStream().use {
+            recovered.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        recovered.recycle()
     }
 
     @Test fun measureBackgroundUi() {
