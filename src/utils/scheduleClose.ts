@@ -9,35 +9,48 @@ import BackgroundTimer from "react-native-background-timer";
 const deadlineAtom = atom<number | null>(null);
 const closeAfterPlayEndAtom = atom(false);
 
-let timerId: any;
+let timerId: number | undefined;
+let generation = 0;
+let onEnd: (() => void) | undefined;
 
+function disarm() {
+    generation++;
+    if (timerId !== undefined) BackgroundTimer.clearTimeout(timerId);
+    timerId = undefined;
+    if (onEnd) TrackPlayer.off(TrackPlayerEvents.PlayEnd, onEnd);
+    onEnd = undefined;
+}
 
 function setScheduleClose(deadline: number | null) {
-    getDefaultStore().set(deadlineAtom, deadline);
-    timerId && BackgroundTimer.clearTimeout(timerId);
-    if (deadline && deadline > Date.now()) {
-        timerId = BackgroundTimer.setTimeout(async () => {
-            const playAfterEnd = getDefaultStore().get(closeAfterPlayEndAtom);
-            if (playAfterEnd) {
-                TrackPlayer.on(TrackPlayerEvents.PlayEnd, forceExitApp);
-            } else {
-                forceExitApp();
-            }
-
-        }, deadline - Date.now());
-    } else {
-        if (timerId) {
-            BackgroundTimer.clearTimeout(timerId);
+    disarm();
+    const remaining = (deadline ?? 0) - Date.now();
+    getDefaultStore().set(deadlineAtom, remaining > 0 ? deadline : null);
+    if (remaining <= 0) return;
+    const owner = generation;
+    const finish = () => {
+        if (generation !== owner) return;
+        setScheduleClose(null);
+        forceExitApp();
+    };
+    timerId = BackgroundTimer.setTimeout(() => {
+        if (generation !== owner) return;
+        timerId = undefined;
+        if (getDefaultStore().get(closeAfterPlayEndAtom)) {
+            onEnd = finish;
+            TrackPlayer.on(TrackPlayerEvents.PlayEnd, finish);
+        } else {
+            finish();
         }
-        timerId = null;
-    }
+    }, remaining);
+}
+
+function extendScheduleClose() {
+    const deadline = getDefaultStore().get(deadlineAtom);
+    if (deadline !== null) setScheduleClose(Math.max(Date.now(), deadline) + 10 * 60000);
 }
 
 function setCloseAfterPlayEnd(closeAfterPlayEnd: boolean) {
-    if (!closeAfterPlayEnd) {
-        // 边界条件：如果倒计时结束后，Trackplayer停止播放前，取消了修改
-        TrackPlayer.off(TrackPlayerEvents.PlayEnd, forceExitApp);
-    }
+    if (!closeAfterPlayEnd && onEnd) setScheduleClose(null);
     getDefaultStore().set(closeAfterPlayEndAtom, closeAfterPlayEnd);
 }
 
@@ -45,7 +58,7 @@ function useScheduleCloseCountDown() {
     const deadline = useAtomValue(deadlineAtom);
 
     const [countDown, setCountDown] = useState(
-        deadline ? deadline - Date.now() : null);
+        deadline === null ? null : Math.max(0, deadline - Date.now()) / 1000);
 
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -56,7 +69,7 @@ function useScheduleCloseCountDown() {
         intervalRef.current = null;
 
         // 清空定时
-        if (!deadline || deadline <= Date.now()) {
+        if (deadline === null) {
             setCountDown(null);
             return;
         } else {
@@ -81,4 +94,4 @@ function useScheduleCloseCountDown() {
 const useCloseAfterPlayEnd = () => useAtomValue(closeAfterPlayEndAtom);
 
 
-export { setScheduleClose, useScheduleCloseCountDown, setCloseAfterPlayEnd, useCloseAfterPlayEnd };
+export { setScheduleClose, extendScheduleClose, useScheduleCloseCountDown, setCloseAfterPlayEnd, useCloseAfterPlayEnd };

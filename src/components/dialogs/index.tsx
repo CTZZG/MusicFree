@@ -1,6 +1,7 @@
 import React from "react";
 import components from "./components";
-import { dialogInfoStore } from "./useDialog";
+import OverlayErrorBoundary from "@/components/base/overlayErrorBoundary";
+import { dismissBrokenDialog, dialogInfoStore } from "./useDialog";
 
 export default function () {
     const dialogInfoState = dialogInfoStore.useValue();
@@ -11,10 +12,10 @@ export default function () {
 
     return (
         Component ? (
-            <Component
-                key={dialogInfoState.id}
-                {...(dialogInfoState.payload ?? {})}
-            />
+            <OverlayErrorBoundary key={dialogInfoState.id} name={dialogInfoState.name!}
+                onFailure={() => dismissBrokenDialog(dialogInfoState.id)}>
+                <Component {...(dialogInfoState.payload ?? {})} />
+            </OverlayErrorBoundary>
         ) : null
     );
 }

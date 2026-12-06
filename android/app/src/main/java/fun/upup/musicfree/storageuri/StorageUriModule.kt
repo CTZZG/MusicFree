@@ -35,6 +35,9 @@ class StorageUriModule(
 ) : ReactContextBaseJavaModule(reactContext) {
     companion object {
         private const val MODULE_NAME = "StorageUri"
+        // MediaStore indexes files under Audiobooks with is_music=0.
+        internal const val AUDIO_LIBRARY_SELECTION =
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE '%.m4b'"
         private const val REQUEST_OPEN_DOCUMENT = 17401
         private const val REQUEST_CREATE_DOCUMENT = 17402
         private const val REQUEST_WRITE_ACCESS = 17403
@@ -1186,7 +1189,7 @@ class StorageUriModule(
                 resolver.query(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     projection,
-                    "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                    AUDIO_LIBRARY_SELECTION,
                     null,
                     "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
                 )?.use { cursor ->
