@@ -1,0 +1,14 @@
+PASS	安装 APK	MusicFree-0.15.1-caa6282-app-x86_64-release.apk
+PASS	启动后进入首页	
+PASS	确认外部插件安装请求 e2e-source-a.js	
+PASS	验证插件安装 e2e-source-a.js	E2E 测试源 A：已注册、启用，支持单曲搜索，SHA256符合固定源码
+PASS	确认外部插件安装请求 e2e-source-b.js	
+PASS	验证插件安装 e2e-source-b.js	E2E 测试源 B：已注册、启用，支持单曲搜索，SHA256符合固定源码
+PASS	桌面播放条：请求固定到桌面	
+PASS	桌面播放条：系统固定	已看到 Launcher 承载的播放条封面控件
+PASS	全量前提：准备MV原歌曲	
+PASS	全量前提：返回首页	
+PASS	全量前提：MV往返后继续普通回归	真实首帧及原歌曲暂停已确认，App进程未重启
+PASS	桌面播放条：MV返回	系统桌面确认固定，显示暂停的原曲 A
+PASS	桌面播放条：切歌与暂停	Launcher 控制会话，A/B往返后 B 标题与封面像素一致
+PASS	桌面播放条：进程回收后打开播放页	旧 PID 已消失，点击封面在新进程看到 B 的播放页
