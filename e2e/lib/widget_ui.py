@@ -15,7 +15,7 @@ def bounds(xml, launcher, name, expected):
         rid = attrs.get("resource-id", "")
         if name == "confirm":
             if attrs.get("package") != launcher or not (
-                re.fullmatch(r"(add( automatically)?|添加|自动添加|新增|自動新增)", attrs.get("text", ""), re.I)
+                re.fullmatch(r"(add( automatically| to home screen)?|添加|自动添加|新增|自動新增)", attrs.get("text", ""), re.I)
                 or rid.endswith(":id/add_to_workspace")
             ):
                 continue
