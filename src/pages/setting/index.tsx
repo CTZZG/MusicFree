@@ -3,7 +3,10 @@ import { StyleSheet } from "react-native";
 import settingTypes from "./settingTypes";
 import { SafeAreaView } from "react-native-safe-area-context";
 import StatusBar from "@/components/base/statusBar";
-import { useParams } from "@/core/router";
+import { ROUTE_PATH, useNavigate, useParams } from "@/core/router";
+import { useNavigation } from "@react-navigation/native";
+import { TabletPanes, useTabletPaneWidth } from "@/components/base/tabletPanes";
+import CategoryRail from "./categoryRail";
 import HorizontalSafeAreaView from "@/components/base/horizontalSafeAreaView.tsx";
 import AppBar from "@/components/base/appBar";
 import { useI18N } from "@/core/i18n";
@@ -14,6 +17,9 @@ export default function Setting() {
     const settingItem = settingTypes[resolvedType];
 
     const { t } = useI18N();
+    const railWidth = useTabletPaneWidth();
+    const navigation = useNavigation<any>();
+    const navigate = useNavigate();
 
     return (
         <SafeAreaView edges={["bottom", "top"]} style={style.wrapper}>
@@ -28,7 +34,18 @@ export default function Setting() {
                 <settingItem.component />
             ) : (
                 <HorizontalSafeAreaView style={style.wrapper}>
-                    <settingItem.component />
+                    <TabletPanes railWidth={railWidth} rail={
+                        <CategoryRail active={resolvedType} onSelect={next => {
+                            // Sibling categories share the same stack entry; child screens still push normally.
+                            if (next === "plugin") {
+                                navigate(ROUTE_PATH.SETTING, { type: next });
+                            } else {
+                                navigation.setParams({ type: next });
+                            }
+                        }} />
+                    }>
+                        <settingItem.component key={resolvedType} />
+                    </TabletPanes>
                 </HorizontalSafeAreaView>
             )}
         </SafeAreaView>

@@ -7,6 +7,11 @@ import {
     StyleSheet,
     View,
 } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { TabletPanes, useTabletPaneWidth } from "@/components/base/tabletPanes";
+import AppBar from "@/components/base/appBar";
+import useMusicBarFloatingOffset from "@/components/musicBar/useMusicBarFloatingOffset";
 import deviceInfoModule from "react-native-device-info";
 import { GroupedRow, GroupedSection } from "@/components/base/groupedList";
 import Icon from "@/components/base/icon.tsx";
@@ -101,6 +106,9 @@ function ScheduleCloseRow() {
 export default function SettingsHome() {
     const { t, getSupportedLanguages, getLanguage, setLanguage } = useI18N();
     const navigate = useNavigate();
+    const railWidth = useTabletPaneWidth();
+    const focused = useIsFocused();
+    const bottomGap = useMusicBarFloatingOffset(12);
     const theme = Theme.useTheme();
     const followSystem = useAppConfig("theme.followSystem") ?? true;
     const plugins = usePlugins();
@@ -113,11 +121,12 @@ export default function SettingsHome() {
             : t("themeSettings.lightMode");
 
     function openSetting(type: string) {
+        if (railWidth && focused && type === "basic") return;
         navigate(ROUTE_PATH.SETTING, { type });
     }
 
-    return (
-        <LargeTitleScrollView title={t("common.setting")}>
+    const menu = (
+        <LargeTitleScrollView title={t("common.setting")} insetHorizontal={!railWidth}>
             <View style={styles.cardWrapper}>
                 <AppCard />
             </View>
@@ -135,7 +144,8 @@ export default function SettingsHome() {
                     icon="cog-8-tooth"
                     iconTint={TINT.gray}
                     title={t("sidebar.basicSettings")}
-                    accessory="chevron"
+                    accessibilityState={railWidth ? { selected: true } : undefined}
+                    accessory={railWidth ? "check" : "chevron"}
                     onPress={() => openSetting("basic")}
                 />
                 <GroupedRow
@@ -233,9 +243,29 @@ export default function SettingsHome() {
             </GroupedSection>
         </LargeTitleScrollView>
     );
+
+    if (!railWidth) return menu;
+    // The tab is kept mounted by navigation. Do not leave a second settings form
+    // active behind a pushed detail screen or while listening in another tab.
+    const BasicSettings = focused
+        ? (require("../setting/settingTypes/basicSetting") as typeof import("../setting/settingTypes/basicSetting")).default
+        : null;
+    return (
+        <SafeAreaView edges={["left", "right"]} style={styles.preview}>
+            <TabletPanes railWidth={railWidth} rail={menu}>
+                <SafeAreaView edges={["top", "bottom"]} style={styles.preview}>
+                    <AppBar hideBackButton>{t("sidebar.basicSettings")}</AppBar>
+                    <View style={[styles.preview, { paddingBottom: bottomGap }]}>
+                        {BasicSettings ? <BasicSettings /> : null}
+                    </View>
+                </SafeAreaView>
+            </TabletPanes>
+        </SafeAreaView>
+    );
 }
 
 const styles = StyleSheet.create({
+    preview: { flex: 1, minWidth: 0 },
     cardWrapper: {
         marginTop: 16,
         marginHorizontal: 16,
