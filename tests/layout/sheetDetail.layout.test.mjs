@@ -123,7 +123,7 @@ function noop() {}
  * @param {keyof typeof PAGES} route
  * @param {{state?: string, musicList?: unknown[] | null}} options 第一页的请求状态和歌曲
  */
-function renderDetail(env, route, {state = 'FINISHED', musicList = SONGS} = {}) {
+function renderDetail(env, route, {state = 'FINISHED', musicList = SONGS, onPlay = noop} = {}) {
     const loaderRef = {current: null};
     const requestState = () =>
         loaderRef.current.load('@/constants/commonConst').RequestStateCode[state];
@@ -144,7 +144,7 @@ function renderDetail(env, route, {state = 'FINISHED', musicList = SONGS} = {}) 
             default: {
                 repeatMode: 'QUEUE',
                 play: noop,
-                playWithReplacePlayList: noop,
+                playWithReplacePlayList: onPlay,
                 addNext: noop,
                 addPlayLater: noop,
             },
@@ -192,6 +192,10 @@ function renderDetail(env, route, {state = 'FINISHED', musicList = SONGS} = {}) 
     });
     return {
         ...rendered,
+        resize: width => {
+            env.window.width = width;
+            return rendered.interact(() => rendered.renderer.update(inAppFontScaleScope(loader, {route}, h(Page))));
+        },
         t: loader.load('@/core/i18n').default.t,
         fontSizes: loader.load('@/constants/uiConst').fontSizeConst,
     };
@@ -574,4 +578,52 @@ for (const device of DEVICES) {
             });
         }
     }
+}
+
+for (const fontScale of [1, 2]) {
+    test(`tablet local playlist has one overview and the complete interactive queue at font scale ${fontScale}`, () => {
+        const env = createEnv({width: 1200, height: 800, fontScale, language: 'en-US',
+            insets: {left: 20, right: 24, top: 24, bottom: 24}});
+        const played = [];
+        const rendered = renderDetail(env, 'local-sheet-detail', {onPlay: (...args) => played.push(args)});
+        try {
+            const {root, t} = rendered;
+            const rail = findOne(root, node => node.props.testID === 'tablet-primary', 'sheet header pane');
+            const list = findOne(root, node => node.props.testID === 'tablet-detail', 'songs pane');
+            assert.ok(rightOf(rail.frame) <= list.frame.x + 1 && list.frame.width >= 520);
+            const playAll = findOne(rail, byLabel(t('playAllBar.play')), 'play sheet');
+            assert.equal(findAll(root, byLabel(t('playAllBar.play'))).length, 1);
+            playAll.props.onPress();
+            assert.equal(played[0][0], SONGS[0]);
+            assert.equal(played[0][1], SONGS);
+            const rows = assertSongRows(list, {left: list.frame.x, right: rightOf(list.frame)}, t);
+            rows[1].props.onPress();
+            assert.equal(played[1][0], SONGS[1]);
+            assert.equal(played[1][1], SONGS);
+            const selected = rendered.interact(() => rows[1].props.onLongPress());
+            findOne(selected, byLabel(t('musicListEditor.addToNextPlay')), 'selection controls');
+            const compact = rendered.resize(600);
+            assert.equal(findAll(compact, node => node.props.testID === 'tablet-primary').length, 0);
+            findOne(compact, byText(t('musicList.selection.selectedCount', {count: 1})), 'selection survives resize');
+            findOne(compact, byLabel(t('playAllBar.play')), 'header returned to the list');
+        } finally { rendered.unmount(); }
+    });
+}
+
+for (const route of ['plugin-sheet-detail', 'album-detail', 'top-list-detail']) {
+    test(`tablet ${route} keeps sheet actions and original track list side by side`, () => {
+        const env = createEnv({width: 1080, height: 720, language: 'zh-CN'});
+        const played = [];
+        const rendered = renderDetail(env, route, {onPlay: (...args) => played.push(args)});
+        try {
+            const {root, t} = rendered;
+            const rail = findOne(root, node => node.props.testID === 'tablet-primary', 'sheet overview');
+            const detail = findOne(root, node => node.props.testID === 'tablet-detail', 'songs');
+            findOne(rail, byLabel(t('playAllBar.play')), 'play').props.onPress();
+            const row = findOne(detail, byLabel(SONGS[1].title + ', ' + SONGS[1].artist), 'second song');
+            row.props.onPress();
+            assert.deepEqual(played.map(([song]) => song.id), [SONGS[0].id, SONGS[1].id]);
+            assert.ok(played.every(([, songs]) => songs === SONGS));
+        } finally { rendered.unmount(); }
+    });
 }

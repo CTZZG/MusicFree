@@ -364,3 +364,31 @@ for (const device of DEVICES) {
         });
     }
 }
+
+test('tablet plugin management separates actions from the installed list, using the existing routes and install menu', () => {
+    const env = createEnv({width: 1180, height: 820, fontScale: 1.3, language: 'en-US',
+        insets: {left: 20, right: 24, top: 24, bottom: 24}});
+    const {root, unmount, t, navigated, panels} = renderPluginList(env, PLUGINS);
+    try {
+        const rail = findOne(root, node => node.props.testID === 'tablet-primary', 'actions pane');
+        const detail = findOne(root, node => node.props.testID === 'tablet-detail', 'plugins pane');
+        assert.ok(rightOf(rail.frame) <= detail.frame.x + 1 && detail.frame.width >= 520);
+        for (const [key, route] of [
+            ['pluginSetting.menu.subscriptionSetting', '/pluginsetting/subscribe'],
+            ['pluginSetting.menu.sort', '/pluginsetting/sort'],
+            ['lxSource.title', '/pluginsetting/lx-source'],
+        ]) {
+            const button = findOne(rail, byLabel(t(key)), key);
+            assertGroupedRow(button, {width: 1180, insets: env.insets}, key);
+            button.props.onPress();
+            assert.equal(navigated.at(-1), route);
+            assert.equal(findAll(detail, byLabel(t(key))).length, 0);
+        }
+        for (const plugin of PLUGINS) {
+            const card = findOne(detail, node => node.props.testID === 'plugin-card-' + plugin.hash, plugin.name);
+            assert.ok(card.frame.x >= detail.frame.x);
+        }
+        findOne(root, byLabel(t('pluginSetting.menu.installPlugin')), 'install').props.onPress();
+        assert.equal(panels.at(-1).payload.candidates.length, 3);
+    } finally { unmount(); }
+});

@@ -14,6 +14,7 @@ const mockNativeMpvPlayer = {
     seekTo: jest.fn(async () => undefined),
     setVolume: jest.fn(async () => undefined),
     setRate: jest.fn(async () => undefined),
+    setEqualizer: jest.fn(async () => undefined),
     setReplayGain: jest.fn(async () => undefined),
     getIsPlaying: jest.fn(async () => true),
     getPosition: jest.fn(async () => 0),
@@ -913,6 +914,21 @@ describe("MpvPlayerAdapter play() while a load is still pending", () => {
 
         expect(mockNativeMpvPlayer.resume).toHaveBeenCalledTimes(1);
     });
+});
+
+it("applies sanitized session EQ separately from ReplayGain, volume and queue", async () => {
+    jest.clearAllMocks();
+    const adapter = new MpvPlayerAdapter();
+    await adapter.setup({ replayGain: "album", equalizer: { enabled: true, gains: [99] } });
+    expect(mockNativeMpvPlayer.initialize).toHaveBeenCalledWith(expect.objectContaining({
+        replayGain: "album", equalizer: { enabled: false, gains: [0, 0, 0, 0, 0] },
+    }));
+    const eq = { enabled: true, gains: [5, 2, 0, -1, -3] };
+    await adapter.setEqualizer(eq);
+    expect(mockNativeMpvPlayer.setEqualizer).toHaveBeenCalledWith(eq);
+    expect(mockNativeMpvPlayer.setReplayGain).not.toHaveBeenCalled();
+    expect(mockNativeMpvPlayer.setVolume).not.toHaveBeenCalled();
+    expect(mockNativeMpvPlayer.loadAndPlay).not.toHaveBeenCalled();
 });
 
 describe("MpvPlayerAdapter volume levelling (ReplayGain)", () => {

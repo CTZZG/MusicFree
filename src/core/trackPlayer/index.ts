@@ -68,6 +68,7 @@ import type {
     PlayerAdapterSubscription,
 } from "@/core/playerAdapter";
 import { resolvePlayerAdapter } from "@/core/playerAdapter";
+import type { EqualizerConfig, EqualizerStatus } from "@/core/playerAdapter/equalizer";
 import type { ReplayGainMode } from "@/core/playerAdapter/replayGain";
 import { normalizeMusicState } from "@/utils/trackUtils";
 import NativeUtils, { IPlaybackNativeDiagnostics } from "@/native/utils";
@@ -4165,6 +4166,11 @@ class TrackPlayer
     };
     getRate = () => this.backend.getRate();
     setRate = (rate: number) => this.backend.setRate(rate);
+    setEqualizer = (config: EqualizerConfig) =>
+        this.backend.setEqualizer?.(config) ?? Promise.reject(new Error("Equalizer not supported"));
+    getEqualizerStatus = (): Promise<EqualizerStatus> =>
+        this.backend.getEqualizerStatus?.() ?? Promise.resolve("unavailable");
+
     /** 音量平衡（ReplayGain）：设置里改了马上对正在放的歌生效 */
     setReplayGain = (mode: ReplayGainMode) =>
         this.backend.setReplayGain?.(mode) ?? Promise.resolve();

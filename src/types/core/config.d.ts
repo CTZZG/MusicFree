@@ -2,6 +2,7 @@ import type { ResumeMode, SortType } from "@/constants/commonConst.ts";
 import type { CustomizedColors } from "@/hooks/useColors";
 import type { ILocalMusicScanPolicy } from "@/core/localMusicScanPolicy";
 import type { LibraryPlaylistOrganization } from "@/core/libraryPlaylistOrganization";
+import type { EqualizerConfig } from "@/core/playerAdapter/equalizer";
 import type { ReplayGainMode } from "@/core/playerAdapter/replayGain";
 
 export interface IAppConfigProperties {
@@ -42,6 +43,7 @@ export interface IAppConfigProperties {
     "basic.crossfadeEnabled": boolean;
     "basic.crossfadeSeconds": number;
     // 音量平衡：按歌曲文件里的 ReplayGain 标签调整音量，默认关
+    "basic.equalizer": EqualizerConfig;
     "basic.replayGain": ReplayGainMode;
     "basic.qualityKeysList": string[];
     "basic.qualityTranslations": Record<string, string>;
