@@ -8,7 +8,7 @@
 | 项目 | 当前状态 | 依据 |
 | --- | --- | --- |
 | 发布平台 | 只发布 Android APK | `.github/workflows/android-build.yml`、`build-beta.yml` |
-| 播放内核 | 只有 mpv（libmpv）；Nitro 内核及随它提供的投屏、均衡器已移除 | `src/core/playerAdapter/index.ts`；提交 `793aa1ad` |
+| 播放内核 | 只有 mpv（libmpv）；投屏及旧 Nitro 音效已移除。Android 均衡器使用 mpv 的独立 AudioTrack 会话，不影响其他应用 | `src/core/playerAdapter/index.ts`；提交 `793aa1ad` |
 | 最低 Android 版本 | **Android 14 / API 34**，安装和播放下限一致。2026-10-18 用户明确选择停止 Android 7–13 兼容；自 v0.12.0 起生效，v0.11.6 及更早的标签和发布不改写 | `android/build.gradle`（`minSdkVersion`）、`android/app/build.gradle`（libmpv 依赖注释）、`android/app/src/main/AndroidManifest.xml` |
 | targetSdk | 36 | `android/build.gradle` |
 | iOS | 保留 `ios/` 目录，本分支不构建、不验证，不承诺可运行 | 没有 iOS 构建流程 |

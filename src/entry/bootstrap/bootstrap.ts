@@ -225,6 +225,7 @@ export async function initTrackPlayer() {
         remoteDuckMode: Config.getConfig("basic.tempRemoteDuck") ?? "pause",
         remoteDuckVolume:
             Config.getConfig("basic.tempRemoteDuckVolume") ?? 0.5,
+        equalizer: Config.getConfig("basic.equalizer"),
         replayGain: normalizeReplayGainMode(Config.getConfig("basic.replayGain")),
     };
 
@@ -246,9 +247,6 @@ export async function initTrackPlayer() {
     playerTimestamp.PlayerSetup = Date.now();
     playerMetrics.PlayerSetup = playerTimestamp.PlayerSetup - playerTimestamp.OptionsSetup;
 
-    // 均衡器与投屏随 Nitro 一并移除：两者都挂在 Nitro 播放核心的音频会话上，
-    // MPV 有独立音频链路、不经过那套机制。均衡器要在 MPV 上重建需要
-    // libavfilter 的音频滤镜，而当前 libmpv 预编译产物是 --disable-filters。
     await lyricManager.setup();
     trace("歌词模块初始化完成");
     playerTimestamp.LyricManagerSetup = Date.now();
