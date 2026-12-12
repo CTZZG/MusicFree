@@ -2,6 +2,7 @@ import Icon, { IIconName } from "@/components/base/icon.tsx";
 import ThemeText from "@/components/base/themeText";
 import { showPanel } from "@/components/panels/usePanel";
 import { iconSizeConst } from "@/constants/uiConst";
+import { showDownloadResult } from "@/utils/downloadResult";
 import downloader from "@/core/downloader";
 import { useI18N } from "@/core/i18n";
 import { useParams } from "@/core/router";
@@ -102,11 +103,9 @@ export default function Bottom() {
                 }
                 onPress={() => {
                     if (selectedItems.length) {
-                        downloader.download(selectedItems);
-                        Toast.success(
-                            t("toast.beginDownload"),
-                        );
-                        resetSelectedIndices();
+                        if (showDownloadResult(downloader.download(selectedItems), t)) {
+                            resetSelectedIndices();
+                        }
                     }
                 }}
             />

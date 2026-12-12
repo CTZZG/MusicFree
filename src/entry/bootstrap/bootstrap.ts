@@ -693,12 +693,16 @@ function bindEvents() {
     // 下载事件
     downloader.on(DownloaderEvent.DownloadError, (reason) => {
         if (reason === DownloadFailReason.NetworkOffline) {
-            Toast.warn("当前无网络连接，请等待网络恢复后重试");
+            Toast.warn(i18n.t("network.retryDownload"));
         } else if (reason === DownloadFailReason.NotAllowToDownloadInCellular) {
             if (getCurrentDialog()?.name !== "SimpleDialog") {
                 showDialog("SimpleDialog", {
-                    title: "流量提醒",
-                    content: "当前非WIFI环境，为节省流量，请到侧边栏设置中打开【使用移动网络下载】功能后方可继续下载",
+                    title: i18n.t("network.mobile"),
+                    content: i18n.t("network.downloadBlocked"),
+                    okText: i18n.t("common.setting"),
+                    onOk: () => {
+                        if (navigationRef.isReady()) navigationRef.navigate("setting", { type: "basic" });
+                    },
                 });
             }
         }
@@ -730,16 +734,19 @@ function bindEvents() {
     });
 
     downloader.on(DownloaderEvent.DownloadQueueCompleted, () => {
-        Toast.success("下载任务已完成");
+        Toast.success(i18n.t("downloading.downloadStatus.completed"));
     });
 
     // 播放器 UI 事件（core 只发事件，具体的弹窗/Toast 由应用层处理）
     TrackPlayer.on(TrackPlayerEvents.CellularPlayForbidden, () => {
         if (getCurrentDialog()?.name !== "SimpleDialog") {
             showDialog("SimpleDialog", {
-                title: "流量提醒",
-                content:
-                    "当前非WIFI环境，侧边栏设置中打开【使用移动网络播放】功能后可继续播放",
+                title: i18n.t("network.mobile"),
+                content: i18n.t("network.playBlocked"),
+                okText: i18n.t("common.setting"),
+                onOk: () => {
+                    if (navigationRef.isReady()) navigationRef.navigate("setting", { type: "basic" });
+                },
             });
         }
     });

@@ -1009,27 +1009,18 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         };
     }
 
+    private downloadBlockReason() {
+        if (network.isOffline) return DownloadFailReason.NetworkOffline;
+        if (network.isCellular && !this.configService.getConfig("basic.useCelluarNetworkDownload")) {
+            return DownloadFailReason.NotAllowToDownloadInCellular;
+        }
+        return undefined;
+    }
+
     private canStartDownload() {
-        if (network.isOffline) {
-            this.emit(
-                DownloaderEvent.DownloadError,
-                DownloadFailReason.NetworkOffline,
-            );
-            return false;
-        }
-
-        if (
-            network.isCellular &&
-            !this.configService.getConfig("basic.useCelluarNetworkDownload")
-        ) {
-            this.emit(
-                DownloaderEvent.DownloadError,
-                DownloadFailReason.NotAllowToDownloadInCellular,
-            );
-            return false;
-        }
-
-        return true;
+        const reason = this.downloadBlockReason();
+        if (reason) this.emit(DownloaderEvent.DownloadError, reason);
+        return !reason;
     }
 
     private async writeMetadataToFile(
@@ -1471,6 +1462,7 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
                     [internalSerializeKey]: {
                         ...(musicItem[internalSerializeKey] ?? {}),
                         localPath: targetPath,
+                        appDownload: true,
                     },
                 };
                 await LocalMusicSheet.upsertMusic(localMusicItem);
@@ -2726,14 +2718,13 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         musicItems: IMusic.IMusicItem | IMusic.IMusicItem[],
         quality?: IMusic.IQualityKey,
     ) {
-        if (!this.canStartDownload()) {
-            return;
+        const requested = Array.isArray(musicItems) ? musicItems.length : 1;
+        const reason = this.downloadBlockReason();
+        if (reason) {
+            this.emit(DownloaderEvent.DownloadError, reason);
+            return { added: 0, existing: 0, blocked: requested, reason };
         }
-
-        // 整理成数组
-        if (!Array.isArray(musicItems)) {
-            musicItems = [musicItems];
-        }
+        if (!Array.isArray(musicItems)) musicItems = [musicItems];
 
         // 防止重复下载
         musicItems = filterQueueableDownloadItems(musicItems, {
@@ -2754,9 +2745,8 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
             });
         });
 
-        if (!musicItems.length) {
-            return;
-        }
+        const result = { added: musicItems.length, existing: requested - musicItems.length, blocked: 0 };
+        if (!musicItems.length) return result;
 
         // 添加进任务队列
         const downloadQueue = getDefaultStore().get(downloadQueueAtom);
@@ -2771,6 +2761,7 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         this.emit(DownloaderEvent.DownloadTaskListChanged);
 
         this.downloadNextPendingTask();
+        return result;
     }
 
     remove(musicItem: IMusic.IMusicItem) {

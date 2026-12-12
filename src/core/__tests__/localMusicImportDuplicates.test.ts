@@ -91,6 +91,7 @@ jest.mock("@/native/storageUri", () => {
         __esModule: true,
         default: {
             exists: jest.fn(async (uri: string) => mockExisting.has(uri)),
+            delete: jest.fn(async (uri: string) => mockExisting.delete(uri)),
             getMetadata: jest.fn(async (uri: string) => {
                 const file = mockMeta.get(uri);
                 if (!file || !mockExisting.has(uri)) {
@@ -294,5 +295,68 @@ describe("local music library: one entry per file", () => {
 
         expect(entries("E2E Lib Two")).toHaveLength(1);
         expect(entries("E2E Lib Two")[0].id).toBe(entry.id);
+    });
+});
+
+describe("local removal and destructive file confirmations", () => {
+    const storage = require("@/native/storageUri").default;
+    const fs = require("react-native-fs");
+    const makeFile = (path: string, appDownload = false) => ({
+        platform: "fixture", id: "file", title: "Original", artist: "Artist",
+        $: { localPath: path, appDownload },
+    });
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it("ordinary removal never unlinks a source", async () => {
+        const item = makeFile("/music/personal.mp3");
+        await LocalMusicSheet.addMusic(item);
+        await LocalMusicSheet.removeMusic(item);
+        expect(fs.unlink).not.toHaveBeenCalled();
+        expect(storage.delete).not.toHaveBeenCalled();
+        expect(LocalMusicSheet.getMusicList()).toHaveLength(0);
+    });
+
+    it("rejects a confirmation for a file that has since been relinked", async () => {
+        const old = makeFile("/music/old.mp3", true);
+        const replacement = makeFile("/music/new.mp3");
+        await LocalMusicSheet.addMusic(old);
+        await LocalMusicSheet.upsertMusic(replacement);
+        expect(await LocalMusicSheet.removeMusic(old, true)).toBe(false);
+        expect(fs.unlink).not.toHaveBeenCalled();
+        expect(LocalMusicSheet.getMusicList()).toEqual([replacement]);
+    });
+
+    it("rejects a stale download confirmation even when a scanned original reuses the path", async () => {
+        const old = makeFile("/music/shared.mp3", true);
+        await LocalMusicSheet.addMusic(makeFile("/music/shared.mp3"));
+        expect(await LocalMusicSheet.removeMusic(old, true)).toBe(false);
+        expect(fs.unlink).not.toHaveBeenCalled();
+        expect(LocalMusicSheet.getMusicList()).toHaveLength(1);
+    });
+
+    it("passes literal percent characters in a confirmed filesystem path unchanged", async () => {
+        const path = "/music/100%20.mp3";
+        const item = makeFile(path, true);
+        await LocalMusicSheet.addMusic(item);
+        expect(await LocalMusicSheet.removeMusic(item, true)).toBe(true);
+        expect(fs.unlink).toHaveBeenCalledWith(path);
+    });
+
+    it("displays SAF document names and restores the index on revoked access", async () => {
+        const uri = folderUri("Original.mp3");
+        const original = audioFile(uri, "Original");
+        mockFolder = [original];
+        await LocalMusicSheet.importAndroidDirectory("content://fixture/tree");
+        const [entry] = LocalMusicSheet.getMusicList();
+        expect(await LocalMusicSheet.describeLocalFile(uri)).toContain("Original.mp3");
+        storage.delete.mockResolvedValueOnce(false);
+        await expect(LocalMusicSheet.removeMusic(entry, true)).rejects.toThrow();
+        expect(storage.delete).toHaveBeenCalledWith(uri);
+        expect(LocalMusicSheet.getMusicList()).toEqual([entry]);
+        expect(await LocalMusicSheet.removeMusic(entry, true)).toBe(true);
+        expect(LocalMusicSheet.getMusicList()).toHaveLength(0);
     });
 });

@@ -33,7 +33,7 @@ export default function MainPage() {
                         icon: "magnifying-glass",
                         onPress() {
                             navigate(ROUTE_PATH.SEARCH_MUSIC_LIST, {
-                                musicList: LocalMusicSheet.getMusicList(),
+                                local: true,
                             });
                         },
                     },
