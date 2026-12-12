@@ -1102,7 +1102,8 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     headerItemStyle: {
-        height: 32,
+        minHeight: 48,
+        paddingVertical: 6,
         paddingHorizontal: 14,
         borderRadius: 16,
         justifyContent: "center",
@@ -1628,7 +1629,7 @@ const lyricStyles = StyleSheet.create({
         marginLeft: rpx(24),
     },
     sliderContainer: {
-        height: rpx(96),
+        minHeight: Math.max(48, rpx(96)),
         width: "100%",
         flexDirection: "row",
         alignItems: "center",

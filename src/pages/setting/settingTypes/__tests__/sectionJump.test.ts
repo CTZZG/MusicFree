@@ -1,10 +1,10 @@
 import { createSectionJump } from "../sectionJump";
 
 beforeEach(() => {
-    jest.useFakeTimers(); 
+    jest.useFakeTimers();
 });
 afterEach(() => {
-    jest.useRealTimers(); 
+    jest.useRealTimers();
 });
 
 it("estimates from the flattened row and realigns the selected category when measured", () => {

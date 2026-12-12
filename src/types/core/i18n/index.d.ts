@@ -1,5 +1,6 @@
 // 国际化语言数据接口定义
 export interface ILanguageData {
+    "lastfm.authorizeExpired": string;
     "home.firstListen": string;
     "home.addSource": string;
     "home.importLink": string;

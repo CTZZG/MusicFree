@@ -1,4 +1,5 @@
 {
+    "lastfm.authorizeExpired": "授权已过期，请重新打开浏览器授权。",
     "home.firstListen": "从这里开始听歌",
     "home.addSource": "管理在线音源",
     "home.importLink": "从链接导入歌单",

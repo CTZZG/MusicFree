@@ -4,7 +4,7 @@ function setup() {
     let receive!: (url: string) => void;
     let resolve!: (url: string | null) => void;
     const initial = new Promise<string | null>(done => {
-        resolve = done; 
+        resolve = done;
     });
     const handle = jest.fn();
     const autoplay = jest.fn();
@@ -13,7 +13,7 @@ function setup() {
     const remove = jest.fn();
     const sub = bindStartupLinks({
         listen(handler) {
-            receive = handler; return { remove }; 
+            receive = handler; return { remove };
         },
         initial: () => initial, handle, autoplay, revision, route,
     });

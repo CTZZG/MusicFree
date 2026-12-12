@@ -1,4 +1,5 @@
 {
+    "lastfm.authorizeExpired": "Authorization expired. Open your browser to start again.",
     "home.firstListen": "Start listening",
     "home.addSource": "Manage online sources",
     "home.importLink": "Import playlist from link",

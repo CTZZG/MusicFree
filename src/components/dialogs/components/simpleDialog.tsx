@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
+import { FontScaleScope } from "@/components/base/fontScaleScope";
 import { getCurrentDialog, hideDialog } from "../useDialog";
 import Dialog from "./base";
 import { useI18N } from "@/core/i18n";
@@ -36,6 +37,8 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
     } = props;
 
     const { t } = useI18N();
+    const { height, fontScale } = useWindowDimensions();
+    const scrollWhole = height < 500 || fontScale >= 1.5 || extraActions.length > 1;
     const pending = useRef(false);
     const [saving, setSaving] = useState(false);
     async function confirmDraft() {
@@ -100,14 +103,10 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
             },
         ] as any);
 
-    return (
-        <Dialog onDismiss={() => {
-            if (pending.current) return;
-            onDismiss?.();
-            hideDialog();
-        }}>
+    const body = (
+        <FontScaleScope followSystem>
             <Dialog.Title withDivider>{title}</Dialog.Title>
-            <Dialog.Content needScroll>
+            <Dialog.Content needScroll={!scrollWhole} style={scrollWhole ? { maxHeight: undefined } : undefined}>
                 {props.waitForOk && typeof content !== "string" ? (
                     <View pointerEvents={saving ? "none" : "auto"}
                         accessibilityElementsHidden={saving}
@@ -117,6 +116,19 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
                 ) : content}
             </Dialog.Content>
             <Dialog.Actions actions={saving ? [{ title: t("dialog.saving") }] : actions} />
+        </FontScaleScope>
+    );
+    return (
+        <Dialog onDismiss={() => {
+            if (pending.current) return;
+            onDismiss?.();
+            hideDialog();
+        }}>
+            {scrollWhole ? (
+                <ScrollView style={{ maxHeight: height * 0.86 }} keyboardShouldPersistTaps="handled">
+                    {body}
+                </ScrollView>
+            ) : body}
         </Dialog>
     );
 }

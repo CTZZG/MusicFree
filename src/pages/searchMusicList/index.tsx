@@ -81,7 +81,7 @@ const style = StyleSheet.create({
         minWidth: rpx(375),
         flex: 1,
         borderRadius: rpx(64),
-        height: rpx(64),
+        minHeight: Math.max(44, rpx(64)),
         fontSize: rpx(32),
     },
     input: {
