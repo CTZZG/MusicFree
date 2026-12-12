@@ -135,7 +135,7 @@ export default function PluginSubscribe() {
                 ) : (
                     <FlatList
                         style={style.listWrapper}
-                        ListEmptyComponent={Empty}
+                        ListEmptyComponent={<Empty content={t("pluginSetting.subscription.emptyHint")} />}
                         data={subscribes}
                         renderItem={({ item, index }) => {
                             const urlKind = getPluginSubscriptionUrlKind(

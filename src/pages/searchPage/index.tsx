@@ -11,11 +11,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import StatusBar from "@/components/base/statusBar";
 import NoPlugin from "../../components/base/noPlugin";
 import { useI18N } from "@/core/i18n";
-import { useParams } from "@/core/router";
+import { ROUTE_PATH, useNavigate, useParams } from "@/core/router";
 import searchSession from "@/core/search";
 import { usePageStatus, useSubmitSearch } from "./hooks/useSearchSession";
 
 export default function () {
+    const navigate = useNavigate();
     const pageStatus = usePageStatus();
     const setEditing = useSetAtom(editingAtom);
     const setQuery = useSetAtom(queryAtom);
@@ -70,7 +71,8 @@ export default function () {
                     {pageStatus === PageStatus.SEARCHING && <Loading />}
                     {pageStatus === PageStatus.RESULT && <ResultPanel />}
                     {pageStatus === PageStatus.NO_PLUGIN && (
-                        <NoPlugin notSupportType={t("common.search")} />
+                        <NoPlugin notSupportType={t("common.search")}
+                            onManage={() => navigate(ROUTE_PATH.SETTING, { type: "plugin" })} />
                     )}
                 </View>
             </SafeAreaView>

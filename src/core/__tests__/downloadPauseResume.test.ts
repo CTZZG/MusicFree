@@ -142,7 +142,7 @@ jest.mock("@/service/encryptedMediaProxy", () => ({
 jest.mock("@/core/localMusicSheet", () => ({
     __esModule: true,
     default: {
-        getMusicList: () => [],
+        getMusicList: jest.fn(() => []),
         upsertMusic: jest.fn(async () => undefined),
         removeMusic: jest.fn(async () => undefined),
         removeMusicIfLocalPath: jest.fn(async () => undefined),
@@ -531,6 +531,54 @@ describe("Downloader post-commit tolerance and native pause/resume", () => {
             );
             downloader.clearFailedTasks([brokenSong]);
             downloader.clearCompletedTasks([healthySong]);
+        }
+    });
+});
+
+describe("download enqueue results", () => {
+    const network = require("@/utils/network").default;
+    const { DownloaderEvent } = require("@/core/downloader");
+
+    it.each([
+        [true, false, "network-offline"],
+        [false, true, "not-allow-to-download-in-cellular"],
+    ] as const)("returns one explicit refusal when blocked, offline=%s", (offline, cellular, reason) => {
+        const blocked = jest.fn();
+        downloader.on(DownloaderEvent.DownloadError, blocked);
+        try {
+            network.isOffline = offline;
+            network.isCellular = cellular;
+            expect(downloader.download([makeSong("x"), makeSong("y")])).toEqual({
+                added: 0, existing: 0, blocked: 2, reason,
+            });
+            expect(blocked).toHaveBeenCalledTimes(1);
+            expect(blocked).toHaveBeenCalledWith(reason);
+            expect(mockNativeAddDownloadTask).not.toHaveBeenCalled();
+        } finally {
+            downloader.off(DownloaderEvent.DownloadError, blocked);
+            network.isOffline = false;
+            network.isCellular = false;
+        }
+    });
+
+    it("reports existing, newly queued and duplicate songs separately", () => {
+        const existing = makeSong("queue-existing");
+        const first = makeSong("queue-first");
+        const second = makeSong("queue-second");
+        const start = jest.spyOn(downloader, "downloadNextPendingTask").mockReturnValue(undefined);
+        try {
+            LocalMusicSheet.getMusicList.mockReturnValueOnce([existing]);
+            expect(downloader.download(existing)).toEqual({ added: 0, existing: 1, blocked: 0 });
+            expect(start).not.toHaveBeenCalled();
+            expect(downloader.download(first)).toEqual({ added: 1, existing: 0, blocked: 0 });
+            LocalMusicSheet.getMusicList.mockReturnValueOnce([existing]);
+            expect(downloader.download([existing, first, second, second]))
+                .toEqual({ added: 1, existing: 3, blocked: 0 });
+            expect(start).toHaveBeenCalledTimes(2);
+        } finally {
+            downloader.remove(first);
+            downloader.remove(second);
+            start.mockRestore();
         }
     });
 });

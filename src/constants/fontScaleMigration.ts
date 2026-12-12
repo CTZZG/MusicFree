@@ -21,6 +21,10 @@ import type { RoutePaths } from "@/core/router/routes";
 export const fontScaleMigratedRoutes: ReadonlySet<RoutePaths> = new Set<RoutePaths>(
     [
         "music-detail",
+        "setting",
+        "permissions",
+        "lyric-editor",
+        "search-music-list",
         "recommend-sheets",
         "top-list",
         "plugin-sheet-detail",
@@ -40,5 +44,5 @@ export const fontScaleMigratedPanels: ReadonlySet<keyof typeof panels> = new Set
  * 不在 fontScaleMigratedRoutes 里，标签页逐个迁移。
  */
 export const fontScaleMigratedHomeTabs: ReadonlySet<HomeTabName> = new Set<HomeTabName>(
-    ["search-page"],
+    ["search-page", "home-tab", "settings-tab", "library-tab"],
 );

@@ -247,6 +247,25 @@ async function saveLocalSheet() {
     await localSheetRepository.flush();
 }
 
+/** Preserve literal '%' in filesystem paths and never decode opaque document URIs. */
+function deletionPath(path: string) {
+    return path.startsWith("file://") ? normalizeFsPath(path) : path;
+}
+
+async function describeLocalFile(path: string) {
+    if (!path.startsWith("content://")) return deletionPath(path);
+    const name = await StorageUri.getMetadata(path).then(info => info.displayName).catch(() => null);
+    const document = path.split(/[?#]/)[0];
+    const id = document.split("/").pop() ?? "";
+    let display = id;
+    try {
+        display = decodeURIComponent(id);
+    } catch {
+        // Keep the provider's original document id if it contains literal percent signs.
+    }
+    return [name, display.includes("/") ? display : document].filter(Boolean).join("\n");
+}
+
 export async function removeMusic(
     musicItem: IMusic.IMusicItem,
     deleteOriginalFile = false,
@@ -261,11 +280,19 @@ export async function removeMusic(
         }
 
         const localMusicItem = current[idx];
+        const expected = musicItem[internalSerializeKey];
+        const actual = localMusicItem[internalSerializeKey];
+        // A dialog can outlive a rescan or relocation. Never fall back to another
+        // file or use the old menu path for the destructive operation.
+        if (deleteOriginalFile && (
+            typeof expected?.localPath !== "string" || !expected.localPath ||
+            expected.localPath !== actual?.localPath ||
+            (expected.appDownload === true) !== (actual.appDownload === true) ||
+            expected[localFileIdentityKey] !== actual[localFileIdentityKey]
+        )) return current;
         removedMusicItem = localMusicItem;
         removedIndex = idx;
-        removedLocalPath =
-            musicItem[internalSerializeKey]?.localPath ??
-            localMusicItem[internalSerializeKey]?.localPath;
+        removedLocalPath = actual?.localPath;
         const newSheet = [...current];
         newSheet.splice(idx, 1);
         return newSheet;
@@ -278,7 +305,7 @@ export async function removeMusic(
                     throw new Error("Unable to delete the selected document");
                 }
             } else {
-                await unlink(normalizeFsPath(removedLocalPath));
+                await unlink(deletionPath(removedLocalPath));
             }
         } catch (e: any) {
             if (e.message !== "File does not exist" && removedMusicItem) {
@@ -313,6 +340,7 @@ export async function removeMusic(
         localFileExistsResolver.invalidate(normalizeFsPath(removedLocalPath));
         invalidateLocalMusicArtworkCache(removedLocalPath);
     }
+    return !!removedMusicItem;
 }
 
 async function removeMusicIfLocalPath(
@@ -684,6 +712,9 @@ function patchLocalPath(
         [internalSerializeKey]: {
             ...(musicItem[internalSerializeKey] ?? {}),
             localPath,
+            ...(musicItem[internalSerializeKey]?.localPath !== localPath
+                ? { appDownload: false, [localFileIdentityKey]: undefined }
+                : {}),
             ...(localFileIdentity
                 ? { [localFileIdentityKey]: localFileIdentity }
                 : {}),
@@ -1965,6 +1996,7 @@ const LocalMusicSheet = {
     addMusic,
     upsertMusic,
     removeMusic,
+    describeLocalFile,
     removeMusicIfLocalPath,
     addMusicDraft,
     saveLocalSheet,

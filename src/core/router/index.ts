@@ -110,6 +110,8 @@ interface RouterParams extends RouterParamsBase {
     };
     setting: {
         type: string;
+        initialOriginalImport?: boolean;
+        playbackNoticeId?: number;
         initialPluginName?: string;
         initialPluginSettingRoute?:
             | "/pluginsetting/list"
@@ -126,7 +128,9 @@ interface RouterParams extends RouterParamsBase {
     };
     downloading: undefined;
     "search-music-list": {
-        musicList: IMusic.IMusicItem[] | null;
+        sheetId?: string;
+        local?: boolean;
+        musicList?: IMusic.IMusicItem[] | null;
         musicSheet?: IMusic.IMusicSheetItem;
     };
     "music-list-editor": {

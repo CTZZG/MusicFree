@@ -36,6 +36,11 @@ class PlaybackWidget : AppWidgetProvider() {
             }
         }
 
+        internal fun clearSnapshot(context: Context) {
+            context.getSharedPreferences("playback_widget", Context.MODE_PRIVATE)
+                .edit().remove("title").remove("artist").apply()
+        }
+
         internal fun buildViews(context: Context, track: WidgetTrack?): RemoteViews {
             val prefs = context.getSharedPreferences("playback_widget", Context.MODE_PRIVATE)
             if (track != null && (track.title != prefs.getString("title", "") || track.artist != prefs.getString("artist", ""))) {
@@ -53,7 +58,8 @@ class PlaybackWidget : AppWidgetProvider() {
             views.setContentDescription(R.id.widget_toggle, context.getString(if (playing) R.string.widget_pause else R.string.widget_play))
             val buttons = mapOf(R.id.widget_root to "open", R.id.widget_cover to "open", R.id.widget_previous to "previous", R.id.widget_toggle to "toggle", R.id.widget_next to "next")
             for ((view, action) in buttons) {
-                val intent = Intent(context, WidgetActionActivity::class.java).setAction(action)
+                val intent = Intent(context, WidgetActionActivity::class.java)
+                    .setAction(if (title.isBlank()) "open" else action)
                 views.setOnClickPendingIntent(view, PendingIntent.getActivity(context, view, intent, PendingIntent.FLAG_IMMUTABLE))
             }
             return views

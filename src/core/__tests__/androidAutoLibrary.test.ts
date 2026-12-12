@@ -18,7 +18,9 @@ const song = (id: string, extra: Partial<IMusic.IMusicItem> = {}): IMusic.IMusic
 function setup(lists: { favorite?: IMusic.IMusicItem[]; recent?: IMusic.IMusicItem[] } = {}) {
     const provide = jest.fn(async () => undefined);
     const play = jest.fn(async () => undefined);
+    const refresh = jest.fn();
     const library = createAutoLibrary({
+        refresh,
         sources: {
             favorite: () => lists.favorite ?? [],
             recent: () => lists.recent ?? [],
@@ -26,7 +28,7 @@ function setup(lists: { favorite?: IMusic.IMusicItem[]; recent?: IMusic.IMusicIt
         provide,
         play,
     });
-    return { library, provide, play };
+    return { library, provide, play, refresh };
 }
 
 describe("Android Auto library media IDs", () => {
@@ -105,9 +107,9 @@ describe("Android Auto library", () => {
         expect(play).toHaveBeenCalledWith(recent[1], recent);
     });
 
-    it("does nothing for a song that left the list, and ignores IDs that are not its own", async () => {
+    it("refreshes a stale selection without playing it, and ignores foreign IDs", async () => {
         const favorites = [song("1")];
-        const { library, play } = setup({ favorite: favorites });
+        const { library, play, refresh } = setup({ favorite: favorites });
 
         await expect(
             library.handlePlay(encodeAutoLibraryItemId("favorite", song("gone"))),
@@ -116,5 +118,8 @@ describe("Android Auto library", () => {
         await expect(library.handlePlay("library/favorite")).resolves.toBe(false);
 
         expect(play).not.toHaveBeenCalled();
+        expect(refresh.mock.calls).toEqual([["library/favorite"]]);
+        library.changed("recent");
+        expect(refresh).toHaveBeenLastCalledWith("library/recent");
     });
 });

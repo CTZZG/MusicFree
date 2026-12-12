@@ -20,17 +20,19 @@ import {
     renderLayout,
     strictStub,
 } from './harness.mjs';
-import {FlashListGrid, createEnv, createPageStubs, pageMusicBarLayout} from './stubs.mjs';
+import {FlashListGrid, inAppFontScaleScope, createEnv, createPageStubs, pageMusicBarLayout} from './stubs.mjs';
 
 const h = React.createElement;
 const noop = () => {};
 
-const DEVICES = [
+const PHONES = [
     {name: '320×640', width: 320, height: 640, scale: 2, insets: {top: 24, right: 0, bottom: 48, left: 0}},
     {name: "the user's phone 363×806", width: 363, height: 806, scale: 3.5, insets: {top: 36, right: 0, bottom: 20, left: 0}},
     {name: 'landscape 806×363', width: 806, height: 363, scale: 3.5, insets: {top: 0, right: 24, bottom: 20, left: 24}},
 ];
-const LANGUAGES = ['zh-CN', 'en-US'];
+const DEVICES = PHONES.flatMap(device => [1, 1.3, 1.5, 2].map(fontScale =>
+    ({...device, fontScale, name: device.name + ' ' + fontScale + '×'})));
+const LANGUAGES = ['zh-CN', 'zh-TW', 'en-US'];
 const CARD_MARGIN = 16;
 const MIN_ROW_HEIGHT = 44;
 
@@ -147,8 +149,7 @@ function renderPluginList(env, plugins) {
     };
     const loader = createModuleLoader(stubs);
     const PluginList = loader.load('@/pages/setting/settingTypes/pluginSetting/views/pluginList').default;
-    // setting 路由没有登记字体迁移（fontScaleMigration），ThemeText 不跟随系统字体
-    const rendered = renderLayout(h(PluginList), {env, width: env.window.width, height: env.window.height});
+    const rendered = renderLayout(inAppFontScaleScope(loader, {route: 'setting'}, h(PluginList)), {env, width: env.window.width, height: env.window.height});
     return {...rendered, t: loader.load('@/core/i18n').default.t, navigated, panels};
 }
 
@@ -288,7 +289,7 @@ function renderAbout(env) {
         {style: {flex: 1, paddingTop: env.insets.top + 48, paddingLeft: env.insets.left, paddingRight: env.insets.right, paddingBottom: env.insets.bottom}},
         h(AboutSetting),
     );
-    const rendered = renderLayout(page, {env, width: env.window.width, height: env.window.height});
+    const rendered = renderLayout(inAppFontScaleScope(loader, {route: 'setting'}, page), {env, width: env.window.width, height: env.window.height});
     return {...rendered, t: loader.load('@/core/i18n').default.t, opened, links: loader.load('@/constants/projectLinks')};
 }
 
@@ -335,7 +336,7 @@ for (const device of DEVICES) {
                 assertReadable(notice, 'license notice');
                 assert.ok(!notice.textInfo.truncated, 'license notice is shown in full');
 
-                // 构建信息：名称一行完整显示，值在右边，较长的值折行也不压到名称、不出卡片
+                // 构建信息在系统大字下改成上下两行，名称与值均应完整可读。
                 const edges = contentEdges(device);
                 const infoLabels = ['version', 'commit', 'date', 'signing', 'player', 'runtime'].map(key => t(`about.build.${key}`));
                 for (const label of infoLabels) {
@@ -344,11 +345,16 @@ for (const device of DEVICES) {
                     assert.ok(row.frame.height >= MIN_ROW_HEIGHT - 0.5, `${label} row is tall enough`);
                     assert.ok(row.frame.x >= edges.left + CARD_MARGIN - 0.5 && rightOf(row.frame) <= edges.right - CARD_MARGIN + 0.5, `${label} row keeps the card margins`);
                     assertReadable(labelText, `${label} label`);
-                    assert.equal(labelText.textInfo.shownLines, 1, `${label} label stays on one line`);
+                    if (device.fontScale <= 1.3) assert.equal(labelText.textInfo.shownLines, 1, `${label} label stays on one line`);
                     assert.ok(!labelText.textInfo.truncated, `${label} label is shown in full`);
                     assertReadable(valueText, `${label} value`);
                     assert.ok(!valueText.textInfo.truncated, `${label} value is shown in full`);
-                    assert.ok(valueText.frame.x >= rightOf(labelText.frame) - 0.5, `${label} value does not overlap its label`);
+                    if (device.fontScale > 1.3) {
+                        assert.ok(valueText.frame.y >= bottomOf(labelText.frame) - 0.5, `${label} value below label`);
+                        assert.ok(valueText.frame.width >= row.frame.width - 33, `${label} value uses the available width`);
+                    } else {
+                        assert.ok(valueText.frame.x >= rightOf(labelText.frame) - 0.5, `${label} value does not overlap its label`);
+                    }
                     assert.ok(contains(row.frame, valueText.frame, 1), `${label} value stays in its row`);
                 }
                 findOne(root, record => isText(record) && record.text === BUILD_INFO.player, 'player version');

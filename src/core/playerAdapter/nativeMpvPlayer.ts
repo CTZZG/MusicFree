@@ -220,6 +220,8 @@ interface MpvPlayerNativeModule {
     /** 仅更新 MediaSession 元数据（不重载音轨），用于 JS 切歌后刷新通知 */
     updateMetadata(payload: MpvMetadataPayload): Promise<void>;
     /** 答复 Android Auto 要的“我喜欢”“最近播放”（见 MpvMediaBrowserService） */
+    clearWidgetSnapshot?(): Promise<void>;
+    refreshBrowseChildren?(parentId: string): Promise<void>;
     provideBrowseChildren?(
         parentId: string,
         requestId: string,
@@ -431,6 +433,8 @@ const NativeMpvPlayer = {
         assertAvailable().updateQueueSnapshot(payload),
     updateMetadata: (payload: MpvMetadataPayload) =>
         assertAvailable().updateMetadata(payload),
+    clearWidgetSnapshot: () => assertAvailable().clearWidgetSnapshot?.() ?? Promise.resolve(),
+    refreshBrowseChildren: (parentId: string) => assertAvailable().refreshBrowseChildren?.(parentId) ?? Promise.resolve(),
     provideBrowseChildren: (parentId: string, requestId: string, items: MpvQueueSnapshotTrack[]) => {
         const module = assertAvailable();
         return module.provideBrowseChildren

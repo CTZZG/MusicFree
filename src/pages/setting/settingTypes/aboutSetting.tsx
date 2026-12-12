@@ -1,3 +1,4 @@
+import { useThemeTextFontScale } from "@/components/base/fontScaleScope";
 import React from "react";
 import Share from "react-native-share";
 import { Image, ScrollView, StyleSheet, View } from "react-native";
@@ -56,17 +57,18 @@ function buildInfoText(applicationName: string) {
 
 /** 左边名称、右边值的信息行；值较长时在右侧折行，可以长按选中复制 */
 function InfoRow(props: { label: string; value: string }) {
+    const stacked = useThemeTextFontScale() > 1.3;
     const { label, value } = props;
     return (
         <View
-            style={styles.infoRow}
+            style={[styles.infoRow, stacked && styles.stackedRow]}
             accessible
             accessibilityLabel={`${label}，${value}`}>
             <ThemeText style={styles.infoLabel}>{label}</ThemeText>
             <ThemeText
                 selectable
                 fontColor="textSecondary"
-                style={styles.infoValue}>
+                style={stacked ? undefined : styles.infoValue}>
                 {value}
             </ThemeText>
         </View>
@@ -235,6 +237,7 @@ const styles = StyleSheet.create({
         alignItems: "center",
         gap: 12,
     },
+    stackedRow: { flexDirection: "column", alignItems: "stretch", gap: 4 },
     infoLabel: {
         flexShrink: 0,
     },

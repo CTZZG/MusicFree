@@ -6,12 +6,13 @@ import Backup, {
     IBackupResumeReport,
     IBackupResumeSectionReport,
 } from "@/core/backup";
-import { ROUTE_PATH, useNavigate } from "@/core/router";
+import { ROUTE_PATH, useNavigate, useParams } from "@/core/router";
+import { useNavigation } from "@react-navigation/native";
 import Toast from "@/utils/toast";
 import React from "react";
 import { Platform, ScrollView, StyleSheet } from "react-native";
 
-import { showDialog } from "@/components/dialogs/useDialog";
+import { getCurrentDialog, showDialog } from "@/components/dialogs/useDialog";
 import { showPanel } from "@/components/panels/usePanel";
 
 import { ResumeMode } from "@/constants/commonConst.ts";
@@ -35,7 +36,7 @@ import { errorLog } from "@/utils/log.ts";
 import PersistStatus from "@/utils/persistStatus";
 import { getDocumentAsync } from "expo-document-picker";
 import { readAsStringAsync } from "expo-file-system/legacy";
-import { DocumentDirectoryPath, unlink } from "react-native-fs";
+import { DocumentDirectoryPath, moveFile, unlink } from "react-native-fs";
 import Clipboard from "@react-native-clipboard/clipboard";
 import SecureCredential, {
     setCredentialVerified,
@@ -45,6 +46,9 @@ import StorageUri from "@/native/storageUri";
 import { createRestrictedHttpClient } from "@/utils/restrictedHttpClient";
 import { createWebdavSettingsTransaction } from "./webdavSettingsTransaction";
 
+type CopyFailure = { success: false; error: string };
+type RestoreStep = { failure: CopyFailure } | { report: IBackupResumeReport };
+
 const preRestoreBackupDir = `${DocumentDirectoryPath}/MusicFree`;
 const remoteBackupHttpClient = createRestrictedHttpClient({
     maxResponseBytes: 32 * 1024 * 1024,
@@ -53,6 +57,17 @@ const remoteBackupHttpClient = createRestrictedHttpClient({
 export default function BackupSetting() {
     const { t } = useI18N();
     const navigate = useNavigate();
+    const navigation = useNavigation<any>();
+    const originalRequest = useParams<"setting">()?.initialOriginalImport;
+    const consumed = React.useRef(false);
+    const active = React.useRef(true);
+
+    React.useEffect(() => {
+        active.current = true;
+        return () => {
+            active.current = false;
+        };
+    }, []);
 
     const resumeMode = useAppConfig("backup.resumeMode");
     // 启动时的凭据迁移只跑一次，因此读一次初值即可；重试成功后本地清掉。
@@ -206,54 +221,94 @@ export default function BackupSetting() {
     }
 
     async function createPreRestoreBackup() {
+        const path = `${preRestoreBackupDir}/backup-before-restore-${formatBackupTimestamp()}.json`;
+        const pending = path + ".tmp";
         try {
             await checkAndCreateDir(preRestoreBackupDir);
-            const path =
-                `${preRestoreBackupDir}/backup-before-restore-${formatBackupTimestamp()}.json`;
-            await writeInChunks(path, Backup.backup());
-            return {
-                success: true,
-                path,
-            };
+            await writeInChunks(pending, Backup.backup());
+            await moveFile(pending, path);
+            return { success: true, path } as const;
         } catch (e: any) {
+            // A partial write must never appear as a usable .json backup.
+            await unlink(pending).catch(() => undefined);
             errorLog("恢复前自动备份失败", e);
-            return {
-                success: false,
-                error: e?.message ?? `${e}`,
-            };
+            return { success: false, error: String(e?.message ?? e) } as const;
         }
     }
 
-    function showResumeLoading(raw: string | object) {
-        return new Promise(resolve => {
-            showDialog("LoadingDialog", {
-                title: t("sidebar.backupAndResume"),
-                loadingText: t("backupAndResume.resuming"),
-                async task() {
-                    await delay(300, false);
-                    const preRestoreBackup = await createPreRestoreBackup();
-                    const report = await Backup.resume(raw, resumeMode);
-                    report.preRestoreBackup = preRestoreBackup;
-                    return report;
-                },
-                onResolve(report, hideDialog) {
-                    hideDialog();
-                    const incomplete = report.persisted === false || [report.musicSheets,
-                        report.localMusicSheet, report.starredMusicSheets, report.plugins,
-                        report.pluginConfigs, report.preferences].some(section => (section?.failedCount ?? 0) > 0);
-                    if (incomplete) Toast.warn(t("backupAndResume.incomplete"));
-                    else Toast.success(t("toast.resumeSuccess"));
-                    showResumeReport(report);
-                    resolve(true);
-                },
-                onReject(reason, hideDialog) {
-                    hideDialog();
-                    resolve(false);
-                    Toast.warn(t("toast.resumeFail", {
-                        reason: reason?.message ?? reason,
-                    }));
-                },
-            });
+    // SimpleDialog closes after its action runs. Only the user's first choice
+    // may start work, and a newer dialog must not be replaced by a late timer.
+    function restoreActions(raw: string | object, upstream: boolean) {
+        let settled = false;
+        function start(skip?: CopyFailure) {
+            if (settled) return;
+            settled = true;
+            const id = getCurrentDialog().id;
+            setTimeout(() => {
+                if (active.current && getCurrentDialog().id === id) {
+                    showResumeLoading(raw, upstream, skip);
+                }
+            }, 0);
+        }
+        function cancel() {
+            settled = true;
+        }
+        return {
+            retry: () => start(),
+            skip: (failure: CopyFailure) => start(failure),
+            cancel,
+        };
+    }
+
+    function showResumeLoading(raw: string | object, upstream: boolean, skip?: CopyFailure) {
+        showDialog("LoadingDialog", {
+            title: t("sidebar.backupAndResume"),
+            loadingText: t("backupAndResume.resuming"),
+            async task(signal): Promise<RestoreStep | null> {
+                await delay(300, false);
+                if (signal.aborted || !active.current) return null;
+                const copy = skip ?? await createPreRestoreBackup();
+                if (signal.aborted || !active.current) return null;
+                if (!copy.success && !skip) return { failure: copy };
+                const report = await Backup.resume(raw, resumeMode);
+                report.preRestoreBackup = copy;
+                return { report };
+            },
+            onResolve(result: RestoreStep | null, hideDialog) {
+                hideDialog();
+                if (!result) return;
+                if ("failure" in result) {
+                    const choice = restoreActions(raw, upstream);
+                    showDialog("SimpleDialog", {
+                        title: t("backupAndResume.copyFailedTitle"),
+                        content: t(upstream ? "backupAndResume.copyRiskAppend" : "backupAndResume.copyRisk"),
+                        okText: t("backupAndResume.retryCopy"),
+                        onOk: choice.retry,
+                        onCancel: choice.cancel,
+                        onDismiss: choice.cancel,
+                        extraActions: [{
+                            title: t("backupAndResume.skipCopy"),
+                            closeOnPress: true,
+                            onPress: () => choice.skip(result.failure),
+                        }],
+                    });
+                    return;
+                }
+                const { report } = result;
+                const incomplete = report.persisted === false || [report.musicSheets,
+                    report.localMusicSheet, report.starredMusicSheets, report.plugins,
+                    report.pluginConfigs, report.preferences].some(section => (section?.failedCount ?? 0) > 0);
+                if (incomplete) Toast.warn(t("backupAndResume.incomplete"));
+                else if (!report.preRestoreBackup?.success) Toast.warn(t("backupAndResume.resumedWithoutCopy"));
+                else Toast.success(t("toast.resumeSuccess"));
+                showResumeReport(report);
+            },
+            onReject(reason, hideDialog) {
+                hideDialog();
+                Toast.warn(t("toast.resumeFail", {
+                    reason: reason?.message ?? reason,
+                }));
+            },
         });
     }
 
@@ -265,6 +320,7 @@ export default function BackupSetting() {
                 return;
             }
             const previewText = formatResumePreview(preview);
+            const choice = restoreActions(raw, !!preview.upstream);
             showDialog("SimpleDialog", {
                 title: t("backupAndResume.resumePreviewTitle"),
                 content: previewText,
@@ -279,11 +335,9 @@ export default function BackupSetting() {
                         },
                     },
                 ],
-                onOk() {
-                    setTimeout(() => {
-                        showResumeLoading(raw);
-                    }, 0);
-                },
+                onOk: choice.retry,
+                onCancel: choice.cancel,
+                onDismiss: choice.cancel,
             });
         } catch (e: any) {
             Toast.warn(t("toast.resumeFail", { reason: e?.message ?? e }));
@@ -378,12 +432,22 @@ export default function BackupSetting() {
                 return;
             }
             const result = await readAsStringAsync(pickResult.assets[0].uri);
-            showResumePreview(result, originalOnly);
+            if (active.current) showResumePreview(result, originalOnly);
         } catch (e: any) {
             errorLog("恢复失败", e);
             Toast.warn(t("toast.resumeFail", { reason: e?.message ?? e }));
         }
     }
+
+    React.useEffect(() => {
+        if (!originalRequest) {
+            consumed.current = false;
+        } else if (!consumed.current) {
+            consumed.current = true;
+            navigation.setParams({ initialOriginalImport: undefined });
+            onResumeFromLocal(true);
+        }
+    });
 
     async function onResumeFromUrl() {
         showPanel("SimpleInput", {

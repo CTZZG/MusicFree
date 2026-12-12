@@ -1,3 +1,4 @@
+import { useThemeTextFontScale } from "./fontScaleScope";
 import React, { ReactNode } from "react";
 import {
     Pressable,
@@ -111,6 +112,8 @@ export function GroupedRow(props: IGroupedRowProps) {
     } = props;
     const colors = useColors();
     const checked = accessory === "check";
+    const largeText = useThemeTextFontScale() > 1.3;
+    const stackValue = largeText && !!value && !/^\d{1,3}$/.test(value);
 
     let accessoryNode: ReactNode = null;
     if (accessory === "chevron") {
@@ -145,6 +148,7 @@ export function GroupedRow(props: IGroupedRowProps) {
             }
             style={({ pressed }) => [
                 styles.row,
+                largeText && plainIcon ? { gap: 6, paddingHorizontal: 12 } : null,
                 subtitle ? styles.rowWithSubtitle : null,
                 pressed && onPress
                     ? { backgroundColor: colors.listActive }
@@ -169,8 +173,7 @@ export function GroupedRow(props: IGroupedRowProps) {
             ) : null}
             <View style={styles.texts}>
                 <ThemeText
-                    // 设置项的标题可能较长，最多折成两行
-                    numberOfLines={2}
+                    numberOfLines={largeText ? undefined : 2}
                     color={destructive ? colors.danger : undefined}>
                     {title}
                 </ThemeText>
@@ -182,8 +185,11 @@ export function GroupedRow(props: IGroupedRowProps) {
                         {subtitle}
                     </ThemeText>
                 ) : null}
+                {value && stackValue ? (
+                    <ThemeText fontColor="textSecondary" style={styles.subtitle}>{value}</ThemeText>
+                ) : null}
             </View>
-            {value ? (
+            {value && !stackValue ? (
                 <ThemeText
                     numberOfLines={1}
                     fontColor="textSecondary"

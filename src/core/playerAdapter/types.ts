@@ -340,6 +340,8 @@ export interface PlayerAdapter<TTrack = PlayerAdapterTrack> {
     setReplayGain?(mode: ReplayGainMode): Promise<void>;
 
     /** 答复 Android Auto 要的列表内容（见 libraryBrowseRequest） */
+    clearWidgetSnapshot?(): Promise<void>;
+    refreshBrowseChildren?(parentId: string): Promise<void>;
     provideBrowseChildren?(
         parentId: string,
         requestId: string,
