@@ -1,3 +1,4 @@
+import { createSectionJump } from "./sectionJump";
 import ColorBlock from "@/components/base/colorBlock";
 import { getCardGroupPosition } from "@/components/base/cardGroupPosition";
 import { GroupedCell, GroupedRow } from "@/components/base/groupedList";
@@ -265,7 +266,11 @@ export default function BasicSetting() {
     }, []);
 
     const sectionListRef = useRef<SectionList | null>(null);
-    // const titleListRef = useRef<FlatList | null>(null);
+    const [jump] = useState(() => createSectionJump(
+        index => sectionListRef.current?.scrollToLocation({ sectionIndex: index, itemIndex: 0 }),
+        y => sectionListRef.current?.getScrollResponder()?.scrollTo({ y, animated: false }),
+    ));
+    useEffect(() => jump.cancel, [jump]);
 
     useEffect(() => {
         refreshCacheSize();
@@ -1004,12 +1009,7 @@ export default function BasicSetting() {
                 data={basicOptions.map(it => it.title)}
                 renderItem={({ item, index }) => (
                     <TouchableOpacity
-                        onPress={() => {
-                            sectionListRef.current?.scrollToLocation({
-                                sectionIndex: index,
-                                itemIndex: 0,
-                            });
-                        }}
+                        onPress={() => jump.start(index)}
                         activeOpacity={0.7}
                         accessibilityRole="button"
                         accessibilityLabel={item}
@@ -1039,6 +1039,8 @@ export default function BasicSetting() {
                     </View>
                 )}
                 ref={sectionListRef}
+                onScrollToIndexFailed={jump.onFailure}
+                onScrollBeginDrag={jump.cancel}
                 renderSectionFooter={({ section }) => {
                     return section.footer ?? null;
                 }}

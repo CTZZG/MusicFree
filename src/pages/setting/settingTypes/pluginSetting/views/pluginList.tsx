@@ -48,8 +48,16 @@ const TINT = {
     green: "#34C759",
 };
 
-export default function PluginList() {
-    const plugins = useSortedPlugins();
+export default function PluginList({ focusName, recovery }: {
+    focusName?: string;
+    recovery?: React.ReactNode;
+}) {
+    const sorted = useSortedPlugins();
+    const plugins = useMemo(() => {
+        if (!focusName) return sorted;
+        const target = sorted.find(plugin => plugin.name === focusName);
+        return target ? [target, ...sorted.filter(plugin => plugin !== target)] : sorted;
+    }, [sorted, focusName]);
     const railWidth = useTabletPaneWidth();
     const { t } = useI18N();
     const [loading, setLoading] = useState(false);
@@ -502,7 +510,7 @@ export default function PluginList() {
         <ThemeText accessibilityRole="header" fontSize="description" fontColor="textSecondary"
             style={style.sectionTitle}>{t("pluginSetting.section.installed")}</ThemeText>
     ) : null;
-    const listHeader = <View>{actions}{installedHeading}</View>;
+    const listHeader = <View>{recovery}{actions}{installedHeading}</View>;
 
     const listFooter = (
         <View style={{ paddingBottom: bottomInset }}>
@@ -551,7 +559,7 @@ export default function PluginList() {
                 }>
                     <FlashList
                         style={style.list}
-                        ListHeaderComponent={railWidth ? installedHeading : listHeader}
+                        ListHeaderComponent={railWidth ? <View>{recovery}{installedHeading}</View> : listHeader}
                         ListEmptyComponent={PluginListEmpty}
                         ListFooterComponent={railWidth ? <View style={{ height: bottomInset }} /> : listFooter}
                         data={plugins ?? []}

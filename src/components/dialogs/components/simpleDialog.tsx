@@ -1,5 +1,6 @@
-import React from "react";
-import { hideDialog } from "../useDialog";
+import React, { useRef, useState } from "react";
+import { View } from "react-native";
+import { getCurrentDialog, hideDialog } from "../useDialog";
 import Dialog from "./base";
 import { useI18N } from "@/core/i18n";
 
@@ -16,7 +17,9 @@ interface ISimpleDialogProps {
         onPress?: () => void;
     }>;
     /** 返回 false 时对话框不关（例如输入不合法，提示后让用户改） */
-    onOk?: () => void | boolean | Promise<void>;
+    onOk?: () => void | boolean | Promise<void | boolean>;
+    /** Opt in only when the dialog owns the draft until persistence succeeds. */
+    waitForOk?: boolean;
     onCancel?: () => void;
     onDismiss?: () => void;
 }
@@ -33,6 +36,22 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
     } = props;
 
     const { t } = useI18N();
+    const pending = useRef(false);
+    const [saving, setSaving] = useState(false);
+    async function confirmDraft() {
+        if (pending.current) return;
+        const { id } = getCurrentDialog();
+        pending.current = true;
+        setSaving(true);
+        try {
+            if (await onOk?.() !== false) hideDialog(id);
+        } catch {
+            // Keep the draft. The save handler owns the user-facing error.
+        } finally {
+            pending.current = false;
+            setSaving(false);
+        }
+    }
     const mappedExtraActions = extraActions.map(action => ({
         ...action,
         onPress() {
@@ -49,6 +68,7 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
                 title: cancelText ?? t("common.cancel"),
                 type: "normal",
                 onPress() {
+                    if (pending.current) return;
                     onCancel?.();
                     hideDialog();
                 },
@@ -58,6 +78,10 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
                 title: okText ?? t("common.confirm"),
                 type: "primary",
                 onPress() {
+                    if (props.waitForOk) {
+                        confirmDraft();
+                        return;
+                    }
                     if (onOk?.() === false) {
                         return;
                     }
@@ -78,12 +102,21 @@ export default function SimpleDialog(props: ISimpleDialogProps) {
 
     return (
         <Dialog onDismiss={() => {
+            if (pending.current) return;
             onDismiss?.();
             hideDialog();
         }}>
             <Dialog.Title withDivider>{title}</Dialog.Title>
-            <Dialog.Content needScroll>{content}</Dialog.Content>
-            <Dialog.Actions actions={actions} />
+            <Dialog.Content needScroll>
+                {props.waitForOk && typeof content !== "string" ? (
+                    <View pointerEvents={saving ? "none" : "auto"}
+                        accessibilityElementsHidden={saving}
+                        importantForAccessibility={saving ? "no-hide-descendants" : "auto"}>
+                        {content}
+                    </View>
+                ) : content}
+            </Dialog.Content>
+            <Dialog.Actions actions={saving ? [{ title: t("dialog.saving") }] : actions} />
         </Dialog>
     );
 }

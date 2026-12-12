@@ -15,7 +15,7 @@ export default function PlaybackRecoveryNotice() {
     const colors = useColors();
     const insets = useSafeAreaInsets();
     const { t } = useI18N();
-    if (!notice) {
+    if (!notice || notice.inspecting) {
         return null;
     }
     return (

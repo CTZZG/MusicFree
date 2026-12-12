@@ -62,9 +62,11 @@ export default function PlaybackRecovery(props: { notice: PlaybackFailureNotice 
         {
             label: t("playbackRecovery.pluginSettings"),
             run: () => {
-                if (closeForAction()) {
+                hidePanel();
+                if (playbackRecovery.state.getValue()?.id === notice.id) {
                     navigate(ROUTE_PATH.SETTING, {
                         type: "plugin",
+                        playbackNoticeId: notice.id,
                         initialPluginName: failure.pluginName ?? musicItem.platform,
                     });
                 }

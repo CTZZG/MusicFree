@@ -1,5 +1,13 @@
 // 国际化语言数据接口定义
 export interface ILanguageData {
+    "home.firstListen": string;
+    "home.addSource": string;
+    "home.importLink": string;
+    "pluginSetting.subscription.emptyHint": string;
+    "playbackRecovery.missing": string;
+    "playbackRecovery.enable": string;
+    "playbackRecovery.sources": string;
+    "dialog.saving": string;
     "musicList.selection.remove": string;
     "musicList.selection.confirm": string;
     "musicList.selection.removeFailed": string;
