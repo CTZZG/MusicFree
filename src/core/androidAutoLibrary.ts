@@ -20,6 +20,7 @@ export type IAutoLibrarySources = Record<AutoLibraryListId, () => IMusic.IMusicI
 
 export interface IAutoLibraryDependencies {
     sources: IAutoLibrarySources;
+    refresh?: (parentId: string) => void;
     /** 把列表内容交给原生，答复车机 */
     provide(parentId: string, requestId: string, items: IAutoLibraryItem[]): Promise<void>;
     /** 用整个列表替换播放队列，从这首开始播 */
@@ -83,6 +84,9 @@ export function createAutoLibrary(dependencies: IAutoLibraryDependencies) {
     };
 
     return {
+        changed(listId: AutoLibraryListId) {
+            dependencies.refresh?.(AUTO_LIBRARY_PREFIX + listId);
+        },
         /** 原生来要列表内容；不认识的列表也答复（空的），车机不用干等到超时 */
         async handleBrowseRequest(parentId: string, requestId: string) {
             const parsed = parseAutoLibraryMediaId(parentId);
@@ -106,6 +110,8 @@ export function createAutoLibrary(dependencies: IAutoLibraryDependencies) {
             const musicItem = list.find(item => getMediaUniqueKey(item) === parsed.key);
             if (musicItem) {
                 await dependencies.play(musicItem, list);
+            } else {
+                dependencies.refresh?.(AUTO_LIBRARY_PREFIX + parsed.listId);
             }
             return true;
         },

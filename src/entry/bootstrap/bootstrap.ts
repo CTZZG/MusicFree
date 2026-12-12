@@ -14,7 +14,8 @@ import MusicSheet from "@/core/musicSheet";
 import downloadNotificationManager from "@/core/downloadNotificationManager";
 import LxSource from "@/core/lxSource";
 import PluginManager from "@/core/pluginManager";
-import { navigateToSearch, navigationRef } from "@/core/router";
+import { bindStartupLinks } from "./startupLinks";
+import { HOME_TAB, navigateToHomeTab, navigateToSearch, navigationRef } from "@/core/router";
 import Theme from "@/core/theme";
 import TrackPlayer from "@/core/trackPlayer";
 import { playCurrentMusic } from "@/core/trackPlayer/userPlayAction";
@@ -46,8 +47,9 @@ import StorageUri from "@/native/storageUri";
 import { addFileScheme, escapeCharacter, getFileName, setProtectedExternalImportPathsProvider } from "@/utils/fileUtils";
 import { getLocalPath } from "@/utils/mediaUtils";
 
-let linkingUrlSubscription: ReturnType<typeof Linking.addEventListener> | null =
-    null;
+let linkingUrlSubscription: ReturnType<typeof bindStartupLinks> | null = null;
+let stopAutoLibrary: (() => void) | undefined;
+let cancelWidgetNavigation: (() => void) | undefined;
 
 // 依赖管理
 PluginManager.injectDependencies(Config);
@@ -262,6 +264,7 @@ export async function initTrackPlayer() {
 
 /** Android Auto 里的“我喜欢”“最近播放”：车机来要时现读，点了其中一首就用整个列表换播放队列 */
 function setupAndroidAutoLibrary() {
+    stopAutoLibrary?.();
     const adapter = TrackPlayer.playerAdapter;
     const library = createAutoLibrary({
         sources: {
@@ -272,25 +275,35 @@ function setupAndroidAutoLibrary() {
         },
         provide: (parentId, requestId, items) =>
             adapter.provideBrowseChildren?.(parentId, requestId, items) ?? Promise.resolve(),
-        play: (musicItem, list) =>
-            TrackPlayer.playWithReplacePlayList(musicItem, list),
+        refresh: parentId => {
+            adapter.refreshBrowseChildren?.(parentId).catch(emptyFunction);
+        },
+        play: (musicItem, list) => {
+            TrackPlayer.notePlayRequestedFromOutside();
+            return TrackPlayer.playWithReplacePlayList(musicItem, list);
+        },
     });
-    adapter.addEventListener("libraryBrowseRequest", event => {
+    const browse = adapter.addEventListener("libraryBrowseRequest", event => {
         library.handleBrowseRequest(event?.parentId, event?.requestId).catch(error => {
             errorLog("Android Auto 列表读取失败", error?.message ?? error);
         });
     });
-    adapter.addEventListener("remotePlayFromLibrary", event => {
-        TrackPlayer.notePlayRequestedFromOutside();
+    const play = adapter.addEventListener("remotePlayFromLibrary", event => {
         library.handlePlay(event?.mediaId).catch(error => {
             errorLog("Android Auto 列表点播失败", error?.message ?? error);
         });
     });
+    const unsubscribeFavorite = MusicSheet.subscribeFavorite(() => library.changed("favorite"));
+    const unsubscribeRecent = musicHistory.subscribeHistory(() => library.changed("recent"));
+    stopAutoLibrary = () => {
+        unsubscribeFavorite();
+        unsubscribeRecent();
+        browse.remove();
+        play.remove();
+    };
 }
 
-/** 不需要阻塞的 */
-async function extraMakeup() {
-    // 自动更新
+async function updatePluginsInBackground() {
     try {
         if (Config.getConfig("basic.autoUpdatePlugin")) {
             const lastUpdated = PersistStatus.get("app.pluginUpdateTime") || 0;
@@ -299,18 +312,25 @@ async function extraMakeup() {
                 PersistStatus.set("app.pluginUpdateTime", now);
                 const plugins = PluginManager.getEnabledPlugins();
                 for (let i = 0; i < plugins.length; ++i) {
+                    // Do not start another update once the background budget is spent.
+                    if (Date.now() - now >= 60_000) break;
+                    if (PluginManager.getByName(plugins[i].name) !== plugins[i] || !PluginManager.isPluginEnabled(plugins[i])) continue;
                     const srcUrl = plugins[i].instance.srcUrl;
                     if (srcUrl) {
                         // 静默失败
-                        await PluginManager.installPluginFromUrl(srcUrl).catch(emptyFunction);
+                        await PluginManager.installPluginFromUrl(srcUrl, {
+                            expectedPluginName: plugins[i].name,
+                            timeout: Math.max(1, 60_000 - (Date.now() - now)),
+                        }).catch(emptyFunction);
                     }
                 }
             }
         }
     } catch { }
 
-    void maybeRunAutoWebdavBackup();
+}
 
+function extraMakeup() {
     function getComparableMediaUrl(url: string) {
         return url.split(/[?#]/)[0].toLowerCase();
     }
@@ -453,12 +473,15 @@ async function extraMakeup() {
 
     function openWidgetPlayer() {
         if (navigationRef.isReady()) {
-            if (TrackPlayer.currentMusic && navigationRef.getCurrentRoute()?.name !== "music-detail") {
+            if (!TrackPlayer.currentMusic) {
+                navigateToHomeTab(HOME_TAB.LIBRARY);
+            } else if (navigationRef.getCurrentRoute()?.name !== "music-detail") {
                 navigationRef.navigate("music-detail");
             }
         } else {
-            const unsubscribe = navigationRef.addListener("ready", () => {
-                unsubscribe();
+            cancelWidgetNavigation = navigationRef.addListener("ready", () => {
+                cancelWidgetNavigation?.();
+                cancelWidgetNavigation = undefined;
                 openWidgetPlayer();
             });
         }
@@ -671,21 +694,25 @@ async function extraMakeup() {
         }
     }
 
-    // 开启监听
     linkingUrlSubscription?.remove();
-    linkingUrlSubscription = Linking.addEventListener("url", data => {
-        if (data.url) {
-            handleLinkingUrl(data.url);
-        }
+    cancelWidgetNavigation?.();
+    cancelWidgetNavigation = undefined;
+    linkingUrlSubscription = bindStartupLinks({
+        listen: receive => Linking.addEventListener("url", data => receive(data.url)),
+        initial: () => Linking.getInitialURL(),
+        revision: () => TrackPlayer.playbackIntentRevision,
+        route: () => navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined,
+        handle(url) {
+            cancelWidgetNavigation?.();
+            cancelWidgetNavigation = undefined;
+            handleLinkingUrl(url);
+        },
+        autoplay() {
+            if (Config.getConfig("basic.autoPlayWhenAppStart")) TrackPlayer.play();
+        },
     });
-    const initUrl = await Linking.getInitialURL();
-    if (initUrl) {
-        handleLinkingUrl(initUrl);
-    }
-
-    if (Config.getConfig("basic.autoPlayWhenAppStart")) {
-        TrackPlayer.play();
-    }
+    updatePluginsInBackground();
+    maybeRunAutoWebdavBackup();
 }
 
 

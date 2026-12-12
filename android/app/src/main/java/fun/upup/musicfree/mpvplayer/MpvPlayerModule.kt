@@ -1527,6 +1527,33 @@ class MpvPlayerModule internal constructor(
         promise.resolve(isAndroidAutoConnected)
     }
 
+    // A service stop alone may just mean process teardown. Only the JS owner of
+    // an explicit empty queue can retire the persisted widget snapshot.
+    @ReactMethod
+    fun clearWidgetSnapshot(promise: Promise) {
+        postPromise(promise, "E_WIDGET_CLEAR") { result ->
+            if (activeTrackIdentity == null && loadingTrackIdentity == null) {
+                cachedTitle = ""
+                cachedArtist = ""
+                cachedAlbum = ""
+                cachedArtwork = null
+                PlaybackWidget.clearSnapshot(reactContext)
+                // Also invalidate outstanding artwork before publishing an empty widget.
+                MpvServiceBridge.service?.onMetadataChanged("", "", "", null, 0.0)
+                PlaybackWidget.publish(reactContext)
+            }
+            result.resolve(null)
+        }
+    }
+
+    @ReactMethod
+    fun refreshBrowseChildren(parentId: String, promise: Promise) {
+        postPromise(promise, "E_BROWSE_REFRESH") { result ->
+            MpvMediaBrowserService.getInstance()?.refreshLibrary(parentId)
+            result.resolve(null)
+        }
+    }
+
     @ReactMethod
     fun updateQueueSnapshot(payload: ReadableMap, promise: Promise) {
         try {

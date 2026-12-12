@@ -458,6 +458,14 @@ export class MpvPlayerAdapter implements PlayerAdapter<MpvTrack> {
         });
     }
 
+    async clearWidgetSnapshot() {
+        await NativeMpvPlayer.clearWidgetSnapshot();
+    }
+
+    async refreshBrowseChildren(parentId: string) {
+        await NativeMpvPlayer.refreshBrowseChildren(parentId);
+    }
+
     async provideBrowseChildren(
         parentId: string,
         requestId: string,
