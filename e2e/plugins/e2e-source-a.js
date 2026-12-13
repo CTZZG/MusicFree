@@ -89,7 +89,7 @@ module.exports = {
                 duration: song.duration,
                 e2eRef: ref,
                 e2eFile: song.file,
-                artwork: `${RAW_BASE}/${ref}/e2e/fixtures/share-cover.png`,
+                artwork: `${RAW_BASE}/${ref}/e2e/fixtures/${song.id === "mv-audio-b" ? "widget-cover-b" : "share-cover"}.png`,
             })),
         };
     },

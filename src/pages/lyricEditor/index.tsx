@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, StyleSheet, TextInput, View } from "react-native";
+import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { nanoid } from "nanoid";
 
 import AppBar from "@/components/base/appBar";
@@ -40,12 +41,19 @@ const NUDGE_MS = 100;
 
 export default function LyricEditor() {
     const { musicItem } = useParams<"lyric-editor">();
+    return <LyricDraft key={JSON.stringify([musicItem.platform, musicItem.id])} musicItem={musicItem} />;
+}
+
+function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
     const { t } = useI18N();
     const colors = useColors();
 
-    const [meta, setMeta] = useState<Record<string, string>>({});
+    const [document, setDocument] = useState<Pick<ReturnType<typeof parseLyricForEditing>, "meta" | "source">>({ meta: {} });
     const [lines, setLines] = useState<IEditableLyricLine[]>([]);
     const [loaded, setLoaded] = useState(false);
+    const [baseline, setBaseline] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+    const inFlight = useRef(false);
     const [activeIndex, setActiveIndex] = useState(0);
 
     const currentMusic = useCurrentMusic();
@@ -63,12 +71,14 @@ export default function LyricEditor() {
                     return;
                 }
                 const parsed = parseLyricForEditing(raw, nanoid);
-                setMeta(parsed.meta);
+                setBaseline(serializeLyricForEditing(parsed));
+                setDocument({ meta: parsed.meta, source: parsed.source });
                 setLines(parsed.lines);
                 setLoaded(true);
             })
             .catch(() => {
                 if (!cancelled) {
+                    Toast.warn(t("lyricEditor.loadFailed"));
                     setLoaded(true);
                 }
             });
@@ -115,7 +125,7 @@ export default function LyricEditor() {
 
     const handleAddLine = useCallback(() => {
         setLines(prev => {
-            const lastMs = prev.length ? prev[prev.length - 1].timeMs : 0;
+            const lastMs = prev.length ? (prev[prev.length - 1].timeMs ?? 0) : 0;
             const next = insertLyricLine(prev, prev.length, {
                 id: nanoid(),
                 timeMs: prev.length ? lastMs + 1000 : 0,
@@ -163,15 +173,31 @@ export default function LyricEditor() {
         setLines(next);
     }, []);
 
+    const serialized = useMemo(() => serializeLyricForEditing({ ...document, lines }), [document, lines]);
+    const dirty = baseline !== null && serialized !== baseline;
+    const navigation = useNavigation();
+    usePreventRemove(dirty || saving, ({ data }) => {
+        if (inFlight.current) return;
+        Alert.alert(t("lyricEditor.discard"), undefined, [
+            { text: t("common.cancel"), style: "cancel" },
+            { text: t("lyricEditor.discardAction"), style: "destructive", onPress: () => navigation.dispatch(data.action) },
+        ]);
+    });
     const handleSave = useCallback(async () => {
-        const serialized = serializeLyricForEditing({ meta, lines });
+        if (!dirty || inFlight.current) return;
+        inFlight.current = true;
+        setSaving(true);
         try {
             await lyricManager.uploadLocalLyric(musicItem, serialized, "raw");
+            setBaseline(serialized);
             Toast.success(t("toast.saveSuccess"));
         } catch (e: any) {
-            Toast.warn(e?.message ?? t("toast.saveSuccess"));
+            Toast.warn(e?.message ?? t("lastfm.saveFailed"));
+        } finally {
+            inFlight.current = false;
+            setSaving(false);
         }
-    }, [lines, meta, musicItem, t]);
+    }, [dirty, serialized, musicItem, t]);
 
     const keyExtractor = useCallback(
         (item: IEditableLyricLine) => item.id,
@@ -221,6 +247,7 @@ export default function LyricEditor() {
                     {
                         icon: "save-outline",
                         accessibilityLabel: t("common.save"),
+                        disabled: !dirty || saving,
                         onPress: handleSave,
                     },
                 ]}>
@@ -300,7 +327,7 @@ function LyricEditorRow(props: ILyricEditorRowProps) {
         props;
     const { t } = useI18N();
     const colors = useColors();
-    const formattedTime = formatEditableLyricTime(line.timeMs);
+    const formattedTime = line.timeMs === null ? "" : formatEditableLyricTime(line.timeMs);
 
     return (
         <View
@@ -317,6 +344,7 @@ function LyricEditorRow(props: ILyricEditorRowProps) {
                 />
                 <TextInput
                     key={`${line.id}-${line.timeMs}`}
+                    placeholder="--:--"
                     defaultValue={formattedTime}
                     style={[styles.timeInput, { color: colors.text }]}
                     accessibilityLabel={t("lyricEditor.editTime.a11y", {

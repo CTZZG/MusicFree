@@ -1,4 +1,5 @@
 import {
+    dismissBrokenDialog,
     getCurrentDialog,
     hideDialog,
     showDialog,
@@ -83,4 +84,19 @@ describe("dialog instance lifecycle", () => {
         expect(getCurrentDialog().name).toBe("SimpleDialog");
         expect(getCurrentDialog().payload?.title).toBe("follow-up");
     });
+});
+
+it("dismisses the broken dialog once and protects the dialog opened by its callback", () => {
+    const replacement = { title: "next", content: "next" };
+    const onDismiss = jest.fn(() => {
+        showDialog("SimpleDialog", replacement);
+        hideDialog();
+    });
+    showDialog("SimpleDialog", { title: "old", content: "old", onDismiss });
+    const oldId = getCurrentDialog().id;
+    dismissBrokenDialog(oldId);
+    dismissBrokenDialog(oldId);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(getCurrentDialog().payload).toBe(replacement);
+    hideDialog();
 });

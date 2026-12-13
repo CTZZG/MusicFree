@@ -21,9 +21,10 @@ jest.mock("../musicSheet/storage.ts", () => ({ __esModule: true, default: {
     setSheets: jest.fn(async (sheets: IMusic.IMusicSheetItemBase[]) => {
         mockIndex = sheets;
     }),
-    setMusicList: async (id: string, songs: IMusic.IMusicItem[]) => {
+    setMusicList: jest.fn(async (id: string, songs: IMusic.IMusicItem[]) => {
         mockSheets.set(id, songs);
-    },
+    }),
+    removeMusicList: (id: string) => mockSheets.delete(id),
     setSheetMeta: (id: string, key: string, value: string) => {
         mockMeta.set(`${id}:${key}`, value);
     },
@@ -206,4 +207,49 @@ it("still timestamps ordinary additions as new songs", async () => {
     } finally {
         jest.restoreAllMocks();
     }
+});
+
+it("imports original v2 playlists additively and can repeat an import without duplicates", async () => {
+    const originalSong = { ...song, id: "stay" };
+    await setup([favorite, { ...source, id: "unrelated" }]);
+    await MusicSheet.addMusic("favorite", originalSong);
+    const file = {
+        format: "musicfree-backup", version: 2,
+        sections: {
+            musicSheets: [
+                { id: "favorite", title: "Favorites", musicList: [song, song, null] },
+                { id: "foreign", title: source.title, musicList: [song, { ...song, id: "b" }] },
+            ],
+            plugins: { installed: [] },
+        },
+    };
+    expect(Backup.preview(file).upstream).toMatchObject({ duplicates: 1, invalid: 1, otherSections: 1 });
+    const first = await Backup.resume(file, ResumeMode.Overwrite);
+    expect(first.resumeMode).toBe(ResumeMode.Append);
+    expect(first.musicSheets.successCount).toBe(2);
+    const created = MusicSheet.getSheets().find(item => item.$upstreamPlaylistId === "foreign")!;
+    expect(created.id).not.toBe("unrelated");
+    expect(MusicSheet.getSortedMusicListBySheetId(created.id).musicList.map(item => item.id)).toEqual([song.id, "b"]);
+    expect(MusicSheet.getSortedMusicListBySheetId("favorite").has(originalSong)).toBe(true);
+    expect(Backup.preview(file).musicCount).toBe(0);
+    const second = await Backup.resume(file);
+    expect(second.musicSheets.skippedCount).toBe(2);
+    expect(MusicSheet.getSheets()).toHaveLength(3);
+    expect(() => Backup.preview({ ...file, version: 3 })).toThrow("Unsupported");
+});
+
+it.each(["membership", "index"])("can retry v2 after a failed %s write in the same process", async failure => {
+    await setup([favorite]);
+    const file = { format: "musicfree-backup", version: 2, sections: {
+        musicSheets: [{ id: "favorite", title: "Favorites", musicList: [song] }],
+    } };
+    if (failure === "index") jest.mocked(storage.setSheets).mockRejectedValueOnce(new Error("index full"));
+    else jest.mocked(storage.setMusicList).mockRejectedValueOnce(new Error("disk full"));
+    expect((await Backup.resume(file)).musicSheets.failedCount).toBe(1);
+    expect(Backup.preview(file).musicCount).toBe(1);
+    expect((await Backup.resume(file)).musicSheets.successCount).toBe(1);
+    await setup([...mockIndex]);
+    expect(MusicSheet.getSortedMusicListBySheetId("favorite").musicList.map(it => it.id)).toEqual([song.id]);
+    expect(MusicSheet.getSheets()[0].worksNum).toBe(1);
+    expect(Backup.preview(file).musicCount).toBe(0);
 });

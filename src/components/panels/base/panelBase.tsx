@@ -21,7 +21,7 @@ import Animated, {
     withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { panelInfoStore } from "../usePanel";
+import { finishPanel, panelInfoStore } from "../usePanel";
 import NativeUtils from "@/native/utils";
 import { resolvePanelKeyboardOffset } from "./panelKeyboardPolicy";
 
@@ -68,7 +68,7 @@ export default function (props: IPanelBaseProps) {
         undefined,
     );
 
-    const hideCallbackRef = useRef<Function[]>([]);
+    const ownerSeq = useRef(panelInfoStore.getValue().seq);
 
     useEffect(() => {
         snapPoint.value = withTiming(1, timingConfig);
@@ -93,10 +93,7 @@ export default function (props: IPanelBaseProps) {
 
         const listenerSubscription = DeviceEventEmitter.addListener(
             "hidePanel",
-            (callback?: () => void) => {
-                if (callback) {
-                    hideCallbackRef.current.push(callback);
-                }
+            () => {
                 snapPoint.value = withTiming(0, timingConfig);
             },
         );
@@ -181,12 +178,7 @@ export default function (props: IPanelBaseProps) {
     }, []);
 
     const unmountPanel = useCallback(() => {
-        panelInfoStore.setValue(prev => ({
-            name: null,
-            payload: null,
-            seq: prev.seq,
-        }));
-        hideCallbackRef.current.forEach(cb => cb?.());
+        finishPanel(ownerSeq.current);
     }, []);
 
     useAnimatedReaction(

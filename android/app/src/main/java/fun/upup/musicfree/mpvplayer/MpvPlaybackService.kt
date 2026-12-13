@@ -270,6 +270,14 @@ class MpvPlaybackService : Service() {
                 stoppingForFailedForeground = false
                 startForegroundSafely()
             }
+            ACTION_PLAY_PAUSE, ACTION_NEXT, ACTION_PREV -> dispatchTransportAction(intent.action)
+            ACTION_STOP -> MpvServiceBridge.onCommand?.invoke("stop", null, null)
+        }
+        return START_STICKY
+    }
+
+    private fun dispatchTransportAction(action: String?) {
+        when (action) {
             ACTION_PLAY_PAUSE -> {
                 if (
                     cachedState == PlaybackStateCompat.STATE_PLAYING ||
@@ -282,9 +290,25 @@ class MpvPlaybackService : Service() {
             }
             ACTION_NEXT -> MpvServiceBridge.onCommand?.invoke("next", null, null)
             ACTION_PREV -> MpvServiceBridge.onCommand?.invoke("previous", null, null)
-            ACTION_STOP -> MpvServiceBridge.onCommand?.invoke("stop", null, null)
         }
-        return START_STICKY
+    }
+
+    internal fun widgetTrack(): WidgetTrack? {
+        if (destroyed || cachedTitle.isBlank()) return null
+        return WidgetTrack(cachedTitle, cachedArtist, cachedState == PlaybackStateCompat.STATE_PLAYING ||
+            cachedState == PlaybackStateCompat.STATE_BUFFERING, liveUpdateLargeIcon)
+    }
+
+    internal fun handleWidgetAction(action: String?): Boolean {
+        if (widgetTrack() == null || MpvServiceBridge.onCommand == null) return false
+        val transport = when (action) {
+            "toggle" -> ACTION_PLAY_PAUSE
+            "previous" -> ACTION_PREV
+            "next" -> ACTION_NEXT
+            else -> return false
+        }
+        dispatchTransportAction(transport)
+        return true
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -307,6 +331,7 @@ class MpvPlaybackService : Service() {
         releaseWakeLock()
         mainHandler.removeCallbacksAndMessages(null)
         MpvServiceBridge.service = null
+        PlaybackWidget.publish(this)
         cancelLiveUpdateProgressTicker()
         unregisterNoisyReceiver()
         audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
@@ -353,9 +378,11 @@ class MpvPlaybackService : Service() {
             attempt?.let(::loadArtworkAsync)
         }
         updateAll()
+        if (isNewTrack) PlaybackWidget.publish(this)
     }
 
     fun onPlaybackStateChanged(state: String) {
+        val previousState = cachedState
         when (state) {
             "playing" -> {
                 cachedState = PlaybackStateCompat.STATE_PLAYING
@@ -364,6 +391,7 @@ class MpvPlaybackService : Service() {
                     cachedState = PlaybackStateCompat.STATE_PAUSED
                     releaseWakeLock()
                     abandonAudioFocus()
+                    if (cachedState != previousState) PlaybackWidget.publish(this)
                     return
                 }
                 requestAudioFocus()
@@ -378,6 +406,7 @@ class MpvPlaybackService : Service() {
                     cachedState = PlaybackStateCompat.STATE_PAUSED
                     releaseWakeLock()
                     abandonAudioFocus()
+                    if (cachedState != previousState) PlaybackWidget.publish(this)
                     return
                 }
                 requestAudioFocus()
@@ -408,6 +437,7 @@ class MpvPlaybackService : Service() {
                 stopForegroundSafely()
             }
         }
+        if (cachedState != previousState) PlaybackWidget.publish(this)
     }
 
     fun onProgressChanged(
@@ -1288,6 +1318,7 @@ class MpvPlaybackService : Service() {
         when (outcome) {
             ArtworkLoadTracker.Outcome.Apply -> {
                 setArtworkBitmap((result as ArtworkFetchResult.Loaded).bitmap)
+                PlaybackWidget.publish(this)
                 recordArtworkStatus("loaded", attempt, null)
                 updateMediaSessionMetadata()
                 updateNotification()

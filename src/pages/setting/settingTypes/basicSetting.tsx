@@ -19,6 +19,7 @@ import trackPlayer from "@/core/trackPlayer";
 import { DEFAULT_CROSSFADE_SECONDS } from "@/core/trackPlayer/crossfadePolicy";
 import { normalizeReplayGainMode, REPLAY_GAIN_MODES } from "@/core/playerAdapter/replayGain";
 import useColors from "@/hooks/useColors";
+import NativeUtils from "@/native/utils";
 import LyricUtil, { NativeTextAlignment } from "@/native/lyricUtil";
 import { buildInfo } from "@/constants/buildInfo.generated";
 import { AppConfigPropertyKey } from "@/types/core/config";
@@ -274,6 +275,17 @@ export default function BasicSetting() {
         {
             title: t("basicSettings.common"),
             data: [
+                ...(Platform.OS === "android" ? [{
+                    title: t("basicSettings.addPlaybackWidget"),
+                    onPress: async () => {
+                        try {
+                            if (await NativeUtils.requestPlaybackWidget()) return;
+                        } catch {
+                            // Some launchers expose the widget picker but do not support pin requests.
+                        }
+                        Toast.warn(t("basicSettings.playbackWidgetPicker"));
+                    },
+                }] : []),
                 createRadio(
                     t("basicSettings.maxHistoryLength"),
                     "basic.maxHistoryLen",

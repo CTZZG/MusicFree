@@ -18,7 +18,7 @@ import Animated, {
     withTiming,
 } from "react-native-reanimated";
 import useColors from "@/hooks/useColors";
-import { panelInfoStore } from "../usePanel";
+import { finishPanel, panelInfoStore } from "../usePanel";
 import { vh } from "@/utils/rpx.ts";
 import useOrientation from "@/hooks/useOrientation.ts";
 
@@ -56,7 +56,7 @@ export default function (props: IPanelFullScreenProps) {
         undefined,
     );
 
-    const hideCallbackRef = useRef<Function[]>([]);
+    const ownerSeq = useRef(panelInfoStore.getValue().seq);
 
     const orientation = useOrientation();
     const windowHeight = useMemo(() => vh(100), [orientation]);
@@ -78,10 +78,7 @@ export default function (props: IPanelFullScreenProps) {
 
         const listenerSubscription = DeviceEventEmitter.addListener(
             "hidePanel",
-            (callback?: () => void) => {
-                if (callback) {
-                    hideCallbackRef.current.push(callback);
-                }
+            () => {
                 snapPoint.value = 0;
             },
         );
@@ -129,12 +126,7 @@ export default function (props: IPanelFullScreenProps) {
     });
 
     const unmountPanel = useCallback(() => {
-        panelInfoStore.setValue(prev => ({
-            name: null,
-            payload: null,
-            seq: prev.seq,
-        }));
-        hideCallbackRef.current.forEach(cb => cb?.());
+        finishPanel(ownerSeq.current);
     }, []);
 
     useAnimatedReaction(

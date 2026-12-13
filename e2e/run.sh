@@ -38,7 +38,7 @@ E2E_MMKV_SEED=${E2E_MMKV_SEED:-}
 E2E_SUITE=${E2E_SUITE:-all}
 E2E_ALL_PRELUDE=${E2E_ALL_PRELUDE:-post-mv}
 case "$E2E_SUITE" in
-    all|experience|lyric-boundaries|playback-font|player-observation|storage|download-source|power|library|backup|perf|crash|mv) ;;
+    all|experience|lyric-boundaries|playback-font|player-observation|storage|download-source|power|library|backup|perf|crash|mv|widget) ;;
     *) echo "Unknown E2E_SUITE: $E2E_SUITE" >&2; exit 2 ;;
 esac
 E2E_AUDIO_HARDENING=${E2E_AUDIO_HARDENING:-}
@@ -349,6 +349,15 @@ install_plugin e2e-source-a.js || finish
 install_plugin e2e-source-b.js || finish
 source "$HERE/experience.sh"
 source "$HERE/player_continuity.sh"
+if [ "$E2E_SUITE" = widget ]; then
+    source "$HERE/mv.sh"
+    source "$HERE/widget.sh"
+    if ! run_widget_checks; then
+        shot widget-first-failure
+        fail '桌面播放条' '操作或状态核对失败，见 widget 原始记录'
+    fi
+    finish
+fi
 if [ "$E2E_SUITE" = mv ]; then
     source "$HERE/mv.sh"
     run_mv_checks

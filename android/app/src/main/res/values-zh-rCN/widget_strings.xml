@@ -1,0 +1,8 @@
+<resources>
+    <string name="widget_open">打开播放页</string>
+    <string name="widget_name">桌面播放条</string>
+    <string name="widget_previous">上一首</string>
+    <string name="widget_play">播放</string>
+    <string name="widget_pause">暂停</string>
+    <string name="widget_next">下一首</string>
+</resources>

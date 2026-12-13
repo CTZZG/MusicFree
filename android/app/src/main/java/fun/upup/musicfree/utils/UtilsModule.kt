@@ -1,4 +1,6 @@
 package `fun`.upup.musicfree.utils; // replace your-apps-package-name with your app’s package name
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -20,6 +22,7 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableMap
 import `fun`.upup.musicfree.diagnostics.CrashDiagnostics
+import `fun`.upup.musicfree.mpvplayer.PlaybackWidget
 import `fun`.upup.musicfree.mpvplayer.MpvServiceBridge
 import kotlin.system.exitProcess
 import java.util.concurrent.Executors
@@ -34,6 +37,25 @@ class UtilsModule(context: ReactApplicationContext) : ReactContextBaseJavaModule
     }
 
     override fun getName() = "NativeUtils"
+
+    @ReactMethod
+    fun requestPlaybackWidget(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.resolve(false)
+            return
+        }
+        activity.runOnUiThread {
+            try {
+                val manager = AppWidgetManager.getInstance(activity)
+                val provider = ComponentName(activity, PlaybackWidget::class.java)
+                promise.resolve(manager.isRequestPinAppWidgetSupported &&
+                    manager.requestPinAppWidget(provider, null, null))
+            } catch (e: RuntimeException) {
+                promise.reject("widget_pin_failed", e)
+            }
+        }
+    }
 
     @ReactMethod
     fun saveShareImage(encoded: String, promise: Promise) {

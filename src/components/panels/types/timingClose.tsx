@@ -3,7 +3,7 @@ import { StyleSheet, TouchableOpacity, View } from "react-native";
 import rpx from "@/utils/rpx";
 import ThemeText from "@/components/base/themeText";
 
-import { setCloseAfterPlayEnd, setScheduleClose, useCloseAfterPlayEnd, useScheduleCloseCountDown } from "@/utils/scheduleClose";
+import { extendScheduleClose, setCloseAfterPlayEnd, setScheduleClose, useCloseAfterPlayEnd, useScheduleCloseCountDown } from "@/utils/scheduleClose";
 import timeformat from "@/utils/timeformat";
 import PanelBase from "../base/panelBase";
 import Divider from "@/components/base/divider";
@@ -27,7 +27,7 @@ function CountDownHeader() {
             hideButtons
             title={countDown === null
                 ? t("sidebar.scheduleClose")
-                : t("panel.timingClose.countdown", { time: timeformat(countDown) })}
+                : countDown === 0 ? t("panel.timingClose.waitingForEnd") : t("panel.timingClose.countdown", { time: timeformat(countDown) })}
         />
     );
 }
@@ -83,6 +83,11 @@ export default function TimingClose() {
                             <ThemeText style={styles.bottomLineText}>{t("panel.timingClose.closeAfterPlay")}</ThemeText>
                         </Pressable>
                         {isCountingDown && (
+                            <TouchableOpacity onPress={extendScheduleClose} accessibilityRole="button">
+                                <ThemeText>{t("panel.timingClose.extend")}</ThemeText>
+                            </TouchableOpacity>
+                        )}
+                        {isCountingDown && (
                             <TouchableOpacity style={styles.cancelButton} onPress={() => {
                                 setScheduleClose(null);
                             }}>
@@ -124,7 +129,9 @@ const styles = StyleSheet.create({
     bottomLine: {
         width: "100%",
         marginTop: rpx(36),
-        height: rpx(64),
+        minHeight: rpx(64),
+        flexWrap: "wrap",
+        gap: rpx(8),
         paddingHorizontal: rpx(24),
         flexDirection: "row",
         justifyContent: "space-between",

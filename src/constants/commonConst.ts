@@ -64,6 +64,9 @@ export const supportLocalMediaType = [
     ".dsf",
 ];
 
+// Scanning and external-open accept audiobooks; audio download output formats are separate.
+export const localAudioExtensions = [...supportLocalMediaType, ".m4b"];
+
 const ANIMATION_EASING: EasingFunction = Easing.out(Easing.exp);
 const ANIMATION_DURATION = 150;
 

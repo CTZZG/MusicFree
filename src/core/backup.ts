@@ -1,5 +1,6 @@
 /** 备份与恢复 */
 /** 歌单、插件 */
+import { readUpstreamPlaylists, type UpstreamImportSummary } from "./upstreamPlaylists";
 import { compare } from "compare-versions";
 import PluginManager from "./pluginManager";
 import MusicSheet from "@/core/musicSheet";
@@ -17,7 +18,10 @@ import { flushKeyValueStores } from "@/utils/keyValueStore";
  * }
  */
 
+const upstreamImport = Symbol("upstreamImport");
+
 interface IBackJson {
+    [upstreamImport]?: UpstreamImportSummary;
     version?: 3;
     musicSheets?: IMusic.IMusicSheetItem[];
     localMusicSheet?: IMusic.IMusicItem[];
@@ -52,6 +56,7 @@ interface IPluginBackupV2 {
 }
 
 export interface IBackupPreview {
+    upstream?: UpstreamImportSummary;
     musicSheetCount: number;
     musicCount: number;
     localMusicCount: number;
@@ -165,6 +170,18 @@ function normalizeUserVariableBackup(
 function parseBackup(raw: string | object): IBackJson {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!isBackupObject(parsed)) throw new Error("Invalid backup object");
+    if (parsed.format === "musicfree-backup") {
+        const destinations = new Map<string, string>([["favorite", MusicSheet.defaultSheet.id]]);
+        for (const sheet of MusicSheet.getSheets()) {
+            if (typeof sheet.$upstreamPlaylistId === "string") destinations.set(sheet.$upstreamPlaylistId, sheet.id);
+        }
+        const { sheets, summary } = readUpstreamPlaylists(parsed, platform => !!PluginManager.getByName(platform),
+            (sheetId, song) => {
+                const destination = destinations.get(sheetId);
+                return !!destination && MusicSheet.getSortedMusicListBySheetId(destination).has(song);
+            });
+        return { musicSheets: sheets, [upstreamImport]: summary };
+    }
     if (parsed.version !== undefined && parsed.version !== 3) {
         throw new Error("Unsupported backup version");
     }
@@ -238,6 +255,7 @@ function getBackupPreview(obj: IBackJson): IBackupPreview {
     const pluginPreview = getPluginPreview(obj);
 
     return {
+        ...(obj[upstreamImport] ? { upstream: obj[upstreamImport] } : {}),
         musicSheetCount: normalizeArray(obj?.musicSheets).length,
         musicCount: getMusicCountFromSheets(obj?.musicSheets),
         localMusicCount: normalizeArray(obj?.localMusicSheet).length,
@@ -562,6 +580,7 @@ async function resume(
 ): Promise<IBackupResumeReport> {
     const obj = parseBackup(raw);
     const backupPreview = getBackupPreview(obj);
+    if (backupPreview.upstream) resumeMode = ResumeMode.Append;
     const { plugins, musicSheets, localMusicSheet, starredMusicSheets } =
         obj ?? {};
 
@@ -590,7 +609,9 @@ async function resume(
     /** 恢复歌单 */
     let idMap: Record<string, string> = Object.create(null);
     try {
-        const restored = await MusicSheet.resumeSheets(validMusicSheets, resumeMode);
+        const restored = backupPreview.upstream
+            ? await MusicSheet.resumeSheets(validMusicSheets, ResumeMode.Append, true)
+            : await MusicSheet.resumeSheets(validMusicSheets, resumeMode);
         idMap = restored.idMap;
         report.musicSheets = {
             successCount: restored.successCount,
@@ -602,6 +623,10 @@ async function resume(
         report.musicSheets.failedCount += report.musicSheets.successCount;
         report.musicSheets.successCount = 0;
         report.musicSheets.failureReasons.push(getErrorMessage(e));
+    }
+    if (backupPreview.upstream) {
+        report.persisted = await flushKeyValueStores();
+        return report;
     }
     if (backupPreview.hasPreferences) {
         report.preferences = createSectionReport();

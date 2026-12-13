@@ -72,6 +72,20 @@ export function hideDialog(expectedDialogId?: number) {
     return true;
 }
 
+export function dismissBrokenDialog(id: number) {
+    const current = dialogInfoStore.getValue();
+    if (!current.name || !hideDialog(id)) return;
+    // Unmount before calling out. A dismissal may synchronously open another dialog.
+    const oldProtection = supersedingProtectedId;
+    supersedingProtectedId = Math.min(oldProtection ?? Infinity, id + 1);
+    try {
+        const dismiss = current.payload?.onDismiss ?? current.payload?.onCancel;
+        dismiss?.(() => hideDialog(id));
+    } finally {
+        supersedingProtectedId = oldProtection;
+    }
+}
+
 export default function useDialog() {
     const show = useCallback(
         <T extends keyof IDialogType>(

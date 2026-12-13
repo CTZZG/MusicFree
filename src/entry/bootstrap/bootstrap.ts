@@ -2,7 +2,7 @@ import "react-native-get-random-values";
 
 import { getCurrentDialog, showDialog } from "@/components/dialogs/useDialog.ts";
 import { ImgAsset } from "@/constants/assetsConst";
-import { emptyFunction, localPluginHash, supportLocalMediaType } from "@/constants/commonConst";
+import { emptyFunction, localPluginHash, localAudioExtensions } from "@/constants/commonConst";
 import pathConst from "@/constants/pathConst";
 import Config from "@/core/appConfig";
 import downloader, { DownloadFailReason, DownloaderEvent } from "@/core/downloader";
@@ -319,7 +319,7 @@ async function extraMakeup() {
 
     function isSupportedMediaUrl(url: string) {
         const comparableUrl = getComparableMediaUrl(url);
-        return supportLocalMediaType.some(it => comparableUrl.endsWith(it));
+        return localAudioExtensions.some(it => comparableUrl.endsWith(it));
     }
 
     function extensionForMimeType(mimeType: string | null) {
@@ -453,6 +453,19 @@ async function extraMakeup() {
             });
         });
 
+    function openWidgetPlayer() {
+        if (navigationRef.isReady()) {
+            if (TrackPlayer.currentMusic && navigationRef.getCurrentRoute()?.name !== "music-detail") {
+                navigationRef.navigate("music-detail");
+            }
+        } else {
+            const unsubscribe = navigationRef.addListener("ready", () => {
+                unsubscribe();
+                openWidgetPlayer();
+            });
+        }
+    }
+
     async function handlePlayerSchemeUrl(url: string) {
         if (!url.startsWith("musicfree://")) {
             return false;
@@ -462,6 +475,10 @@ async function extraMakeup() {
             .split("?")[0]
             .replace(/\/$/, "");
 
+        if (command === "now-playing") {
+            openWidgetPlayer();
+            return true;
+        }
         if (command === "play") {
             await playCurrentMusic();
             return true;

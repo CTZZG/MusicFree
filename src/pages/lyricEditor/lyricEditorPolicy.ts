@@ -1,12 +1,16 @@
 export interface IEditableLyricLine {
     id: string;
-    timeMs: number;
+    timeMs: number | null;
     text: string;
 }
 
 export interface IParsedLyricForEditing {
     meta: Record<string, string>;
     lines: IEditableLyricLine[];
+    source?: {
+        rows: { raw: string; ending: string; entries: IEditableLyricLine[] }[];
+        displayedIds: string[];
+    };
 }
 
 const META_LINE_PATTERN = /^\[([a-zA-Z]+):(.*)\]$/;
@@ -29,39 +33,47 @@ export function parseLyricForEditing(
     rawLrc: string,
     makeId: () => string,
 ): IParsedLyricForEditing {
-    const meta: Record<string, string> = {};
+    const meta: Record<string, string> = Object.create(null);
     const lines: IEditableLyricLine[] = [];
 
-    (rawLrc ?? "").split(/\r\n|\r|\n/).forEach(rawLine => {
+    // Keep the unedited physical lines, including repeated tags, blank verses and CRLF.
+    const parts = (rawLrc ?? "").split(/(\r\n|\r|\n)/);
+    const rows: NonNullable<IParsedLyricForEditing["source"]>["rows"] = [];
+    for (let index = 0; index < parts.length; index += 2) {
+        const rawLine = parts[index];
+        const entries: IEditableLyricLine[] = [];
+        rows.push({ raw: rawLine, ending: parts[index + 1] ?? "", entries });
         const line = rawLine.trim();
         if (!line) {
-            return;
+            continue;
         }
 
         const metaMatch = line.match(META_LINE_PATTERN);
         if (metaMatch && !LEADING_TIMESTAMPS_PATTERN.test(line)) {
             meta[metaMatch[1]] = metaMatch[2];
-            return;
+            continue;
         }
 
         const leadingMatch = line.match(LEADING_TIMESTAMPS_PATTERN);
         if (!leadingMatch) {
-            return;
+            const entry = { id: makeId(), timeMs: null, text: rawLine };
+            entries.push(entry);
+            lines.push(entry);
+            continue;
         }
         const text = line.slice(leadingMatch[0].length);
         const timestamps = leadingMatch[0].matchAll(SINGLE_TIMESTAMP_PATTERN);
         for (const match of timestamps) {
-            lines.push({
+            entries.push({
                 id: makeId(),
                 timeMs: timeToMs(match[1], match[2], match[3]),
                 text,
             });
         }
-    });
-
-    lines.sort((a, b) => a.timeMs - b.timeMs);
-
-    return { meta, lines };
+        lines.push(...entries);
+    }
+    const displayed = sortLyricLinesByTime(lines);
+    return { meta, lines: displayed, source: { rows, displayedIds: displayed.map(row => row.id) } };
 }
 
 export function formatEditableLyricTime(timeMs: number) {
@@ -83,15 +95,28 @@ export function parseEditableLyricTime(text: string): number | null {
     return timeToMs(match[1], match[2], match[3]);
 }
 
+function serializeLine(line: IEditableLyricLine) {
+    return line.timeMs === null ? line.text : `[${formatEditableLyricTime(line.timeMs)}]${line.text}`;
+}
+
 export function serializeLyricForEditing(parsed: IParsedLyricForEditing) {
+    const source = parsed.source;
+    const sortedLines = sortLyricLinesByTime(parsed.lines);
+    if (source && sortedLines.length === source.displayedIds.length &&
+        sortedLines.every((line, index) => line.id === source.displayedIds[index])) {
+        const current = new Map(sortedLines.map(line => [line.id, line]));
+        return source.rows.map(({ raw, ending, entries }) => {
+            const edited = entries.map(entry => current.get(entry.id)!);
+            const unchanged = entries.every((entry, index) =>
+                entry.text === edited[index].text && entry.timeMs === edited[index].timeMs);
+            return (unchanged ? raw : edited.map(serializeLine).join(ending || "\n")) + ending;
+        }).join("");
+    }
     const metaLines = Object.entries(parsed.meta)
         .filter(([, value]) => !!value)
         .map(([key, value]) => `[${key}:${value}]`);
 
-    const sortedLines = sortLyricLinesByTime(parsed.lines);
-    const lyricLines = sortedLines.map(
-        line => `[${formatEditableLyricTime(line.timeMs)}]${line.text}`,
-    );
+    const lyricLines = sortedLines.map(serializeLine);
 
     return [...metaLines, ...(metaLines.length ? [""] : []), ...lyricLines]
         .join("\n");
@@ -141,7 +166,7 @@ export function nudgeLyricLineTime(
 ): IEditableLyricLine[] {
     return lines.map(line =>
         line.id === id
-            ? { ...line, timeMs: Math.max(0, line.timeMs + deltaMs) }
+            ? { ...line, timeMs: Math.max(0, (line.timeMs ?? 0) + deltaMs) }
             : line,
     );
 }
@@ -169,5 +194,7 @@ export function moveLyricLine(
 export function sortLyricLinesByTime(
     lines: readonly IEditableLyricLine[],
 ): IEditableLyricLine[] {
-    return lines.slice().sort((a, b) => a.timeMs - b.timeMs);
+    // Untimed verses have a meaningful position in the source text.
+    if (lines.some(line => line.timeMs === null)) return lines.slice();
+    return lines.slice().sort((a, b) => a.timeMs! - b.timeMs!);
 }

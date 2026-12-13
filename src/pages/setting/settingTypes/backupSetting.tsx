@@ -101,6 +101,13 @@ export default function BackupSetting() {
     }
 
     function formatResumePreview(preview: IBackupPreview) {
+        if (preview.upstream) {
+            const { duplicates, invalid, localOnly, missingPlatforms, missingSourceSongs, otherSections } = preview.upstream;
+            return t("backupAndResume.upstreamPreview", {
+                sheets: preview.musicSheetCount, songs: preview.musicCount, duplicates, invalid,
+                localOnly, missingSourceSongs, missing: missingPlatforms.join(", ") || "—", other: otherSections,
+            });
+        }
         return [
             `${t("backupAndResume.resumeMode")}: ${getResumeModeTitle(
                 resumeMode as ResumeMode,
@@ -250,9 +257,13 @@ export default function BackupSetting() {
         });
     }
 
-    function showResumePreview(raw: string | object) {
+    function showResumePreview(raw: string | object, originalOnly = false) {
         try {
             const preview = Backup.preview(raw);
+            if (originalOnly && !preview.upstream) {
+                Toast.warn(t("backupAndResume.expectedOriginalFile"));
+                return;
+            }
             const previewText = formatResumePreview(preview);
             showDialog("SimpleDialog", {
                 title: t("backupAndResume.resumePreviewTitle"),
@@ -357,7 +368,7 @@ export default function BackupSetting() {
         });
     };
 
-    async function onResumeFromLocal() {
+    async function onResumeFromLocal(originalOnly = false) {
         try {
             const pickResult = await getDocumentAsync({
                 copyToCacheDirectory: true,
@@ -367,7 +378,7 @@ export default function BackupSetting() {
                 return;
             }
             const result = await readAsStringAsync(pickResult.assets[0].uri);
-            showResumePreview(result);
+            showResumePreview(result, originalOnly);
         } catch (e: any) {
             errorLog("恢复失败", e);
             Toast.warn(t("toast.resumeFail", { reason: e?.message ?? e }));
@@ -420,7 +431,7 @@ export default function BackupSetting() {
                     title:
                         item.type === "latest"
                             ? t("backupAndResume.webdavLatestBackup")
-                            : item.name,
+                            : item.type === "legacy" ? t("backupAndResume.legacyPath", { name: item.name }) : item.name,
                     icon:
                         item.type === "latest"
                             ? "save-outline" as const
@@ -606,8 +617,11 @@ export default function BackupSetting() {
             <ListItem withHorizontalPadding onPress={onBackupToLocal}>
                 <ListItem.Content title={t("backupAndResume.backupToLocal")} />
             </ListItem>
-            <ListItem withHorizontalPadding onPress={onResumeFromLocal}>
+            <ListItem withHorizontalPadding onPress={() => onResumeFromLocal()}>
                 <ListItem.Content title={t("backupAndResume.resumeFromLocalFile")} />
+            </ListItem>
+            <ListItem withHorizontalPadding onPress={() => onResumeFromLocal(true)}>
+                <ListItem.Content title={t("backupAndResume.importOriginal")} />
             </ListItem>
             <ListItem withHorizontalPadding onPress={onResumeFromUrl}>
                 <ListItem.Content title={t("backupAndResume.resumeFromUrlDialogTitle")} />

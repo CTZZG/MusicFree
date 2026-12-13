@@ -2,7 +2,7 @@ import {
     StorageKeys,
     internalSerializeKey,
     localPluginPlatform,
-    supportLocalMediaType,
+    localAudioExtensions,
 } from "@/constants/commonConst";
 import mp3Util, { IBasicMeta } from "@/native/mp3Util";
 import StorageUri, {
@@ -342,7 +342,7 @@ async function removeMusicIfLocalPath(
     return removed;
 }
 function localMediaFilter(filename: string) {
-    return supportLocalMediaType.some(ext =>
+    return localAudioExtensions.some(ext =>
         filename.toLowerCase().endsWith(ext),
     );
 }
@@ -1666,7 +1666,7 @@ async function importAndroidDirectory(
     return importAndroidCandidates("SAF", async () => {
         const items = await StorageUri.listDirectoryDocuments(
             treeUri,
-            supportLocalMediaType,
+            localAudioExtensions,
         );
         return items
             .filter(item => item.exists && item.uri.startsWith("content://"))

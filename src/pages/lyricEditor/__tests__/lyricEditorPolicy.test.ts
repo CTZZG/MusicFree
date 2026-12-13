@@ -50,6 +50,24 @@ describe("parseLyricForEditing", () => {
         ]);
     });
 
+    it("keeps untimed and mixed verses in place when editing another line", () => {
+        const plain = "春风\n秋雨";
+        expect(serializeLyricForEditing(parseLyricForEditing(plain, makeIdSequence()))).toBe(plain);
+        const draft = parseLyricForEditing("[00:01.00]spring\n秋雨", makeIdSequence());
+        draft.lines = updateLyricLineText(draft.lines, draft.lines[0].id, "春风");
+        expect(serializeLyricForEditing(draft)).toBe("[00:01.000]春风\n秋雨");
+        draft.lines = updateLyricLineTime(draft.lines, draft.lines[1].id, 2000);
+        expect(serializeLyricForEditing(draft)).toBe("[00:01.000]春风\n[00:02.000]秋雨");
+    });
+
+    it("retains untouched physical lines when editing a verse", () => {
+        const raw = "[ar:first]\r\n[ar:second]\r\n\r\n[00:01.9][00:03]chorus  \r\nverse\r\n";
+        const draft = parseLyricForEditing(raw, makeIdSequence());
+        expect(serializeLyricForEditing(draft)).toBe(raw);
+        draft.lines = updateLyricLineText(draft.lines, draft.lines[2].id, "new verse");
+        expect(serializeLyricForEditing(draft)).toBe(raw.replace("verse", "new verse"));
+    });
+
     it("returns no lines for empty input", () => {
         expect(parseLyricForEditing("", makeIdSequence()).lines).toEqual([]);
     });

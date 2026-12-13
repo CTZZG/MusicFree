@@ -80,8 +80,8 @@ function collectRuntimeSpecifiers(file) {
             specifiers.push(node.moduleSpecifier.text);
         } else if (
             ts.isCallExpression(node) &&
-            ts.isIdentifier(node.expression) &&
-            node.expression.text === "require" &&
+            ((ts.isIdentifier(node.expression) && node.expression.text === "require") ||
+                node.expression.kind === ts.SyntaxKind.ImportKeyword) &&
             node.arguments.length === 1 &&
             ts.isStringLiteral(node.arguments[0])
         ) {
@@ -102,6 +102,22 @@ const graph = new Map(
             .filter(Boolean),
     ]),
 );
+
+// Enforce the runtime boundary on resolved paths, including relative and lazy imports.
+const domain = /^(?:core\/(?:trackPlayer|playerAdapter|musicSheet|localMusicSheet|backup|webdavBackup|mediaCache|appConfig)|utils\/(?:keyValueStore|storage))(?:\/|\.)/;
+const presentation = /^(?:pages\/|components\/panels(?:\/|\.))/;
+const relative = file => path.relative(sourceDir, file).split(path.sep).join("/");
+let invalidEdges = 0;
+for (const [from, dependencies] of graph) {
+    if (!domain.test(relative(from))) continue;
+    for (const to of dependencies) {
+        if (presentation.test(relative(to))) {
+            console.error(`Runtime dependency crosses from playback/storage into UI: ${relative(from)} -> ${relative(to)}`);
+            invalidEdges++;
+        }
+    }
+}
+if (invalidEdges) process.exit(1);
 
 let nextIndex = 0;
 const indices = new Map();

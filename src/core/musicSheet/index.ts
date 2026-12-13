@@ -108,6 +108,9 @@ function restoreSheetMetadata(source: IMusic.IMusicSheetItem, current?: IMusic.I
     }
     if (typeof source.createAt === "number" && Number.isFinite(source.createAt) &&
         source.createAt >= 0 && !current?.createAt) result.createAt = source.createAt;
+    if (!current && typeof source.$upstreamPlaylistId === "string") {
+        result.$upstreamPlaylistId = source.$upstreamPlaylistId;
+    }
     return result;
 }
 
@@ -357,9 +360,55 @@ class MusicSheetClazz implements IInjectable {
     }
 
 
+    /** Import only portable tracks. Publish membership after both durable writes have succeeded. */
+    private importUpstreamSheet(sheet: IMusic.IMusicSheetItem) {
+        return this.writeIndex(async () => {
+            const sheets = this.getSheets();
+            const current = sheet.id === _defaultSheet.id ? sheets.find(it => it.id === _defaultSheet.id)
+                : sheets.find(it => it.$upstreamPlaylistId === sheet.id);
+            const id = current?.id ?? nanoid();
+            this.requireAvailable(id);
+            const existing = current ? this.getSortedMusicListBySheetId(id) : undefined;
+            const sort = current ? storage.getSheetMeta(id, "sort") ?? SortType.None : sheet.$backupSortType ?? SortType.None;
+            const staged = new SortedMusicList(existing?.musicList ?? [], sort, true);
+            const additions = restoreMusicMetadata(sheet.musicList, sort);
+            const added = staged.add(additions);
+            if (current && !added && current.worksNum === staged.length) return { id, skipped: true };
+
+            const entry: IMusic.IMusicSheetItemBase = {
+                ...(current ?? {
+                    id, platform: localPluginPlatform, title: sheet.title, createAt: Date.now(),
+                    $upstreamPlaylistId: sheet.id,
+                }),
+                ...restoreSheetMetadata(sheet, current),
+                coverImg: current?.coverImg || staged.firstMusic?.artwork,
+                worksNum: staged.length,
+            };
+            // An existing sheet's contents are authoritative across a restart. Replaying the
+            // source is safe even if the index write fails after membership reached disk.
+            try {
+                if (!current) storage.setSheetMeta(id, "sort", sort);
+                if (!current || added) await storage.setMusicList(id, staged.musicList, true);
+                const next = current ? sheets.map(it => it.id === id ? entry : it)
+                    : [sheets[0], entry, ...sheets.slice(1)];
+                await storage.setSheets(next);
+                if (existing) existing.add(additions);
+                else musicListMap.set(id, staged);
+                getDefaultStore().set(musicSheetsBaseAtom, next);
+            } catch (error) {
+                if (!current) storage.removeMusicList(id);
+                throw error;
+            }
+            ee.emit("UpdateSheetBasic", { sheetId: id });
+            ee.emit("UpdateMusicList", { sheetId: id, updateType: "length" });
+            return { id, skipped: false };
+        });
+    }
+
     async resumeSheets(
         sheets: IMusic.IMusicSheetItem[] | undefined,
         resumeMode: ResumeMode,
+        fromUpstream = false,
     ): Promise<SheetRestoreResult> {
         const input = Array.isArray(sheets) ? sheets : [];
         const normalized = input.map(normalizeResumeSheet)
@@ -372,6 +421,13 @@ class MusicSheetClazz implements IInjectable {
         // Preserve the existing reverse-create order and all three restore modes.
         for (const sheet of [...normalized].reverse()) {
             try {
+                if (fromUpstream) {
+                    const imported = await this.importUpstreamSheet(sheet);
+                    result.idMap[sheet.id] = imported.id;
+                    if (imported.skipped) result.skippedCount++;
+                    else result.successCount++;
+                    continue;
+                }
                 const isFavorite = resumeMode !== ResumeMode.Append && sheet.id === _defaultSheet.id;
                 const existingId = isFavorite ? _defaultSheet.id
                     : resumeMode === ResumeMode.Overwrite ? byTitle.get(sheet.title || "") : undefined;

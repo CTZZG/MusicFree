@@ -32,8 +32,8 @@ jest.mock("@/utils/delay", () => ({ __esModule: true, default: async () => undef
 jest.mock("@/utils/fileUtils.ts", () => ({}));
 jest.mock("@/utils/log.ts", () => ({ errorLog: jest.fn() }));
 jest.mock("@/utils/persistStatus", () => ({ __esModule: true, default: { useValue: () => undefined } }));
-jest.mock("expo-document-picker", () => ({}));
-jest.mock("expo-file-system/legacy", () => ({}));
+jest.mock("expo-document-picker", () => ({ getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "file:///picked" }] }) }));
+jest.mock("expo-file-system/legacy", () => ({ readAsStringAsync: async () => JSON.stringify({ version: 3, musicSheets: [] }) }));
 jest.mock("react-native-fs", () => ({ DocumentDirectoryPath: "/private" }));
 jest.mock("@react-native-clipboard/clipboard", () => ({ __esModule: true, default: {} }));
 jest.mock("@/native/secureCredential", () => ({ __esModule: true, default: {} }));
@@ -110,4 +110,15 @@ it("leaves invalid JSON to the existing preview error handling", async () => {
     await submitRemote();
     expect(mockDialog).not.toHaveBeenCalled();
     expect(mockWarn).toHaveBeenCalled();
+});
+
+it("keeps a native v3 backup out of the original MusicFree import confirmation", async () => {
+    const row = tree.root.findAllByType("ListItem" as any).find(node =>
+        node.findAllByType("ListItemContent" as any).some(child => child.props.title === "backupAndResume.importOriginal"));
+    await act(async () => {
+        await row!.props.onPress();
+    });
+    expect(mockPreview).toHaveBeenCalled();
+    expect(mockWarn).toHaveBeenCalledWith("backupAndResume.expectedOriginalFile");
+    expect(mockDialog).not.toHaveBeenCalled();
 });
