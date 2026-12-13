@@ -47,6 +47,7 @@ class MpvPlayerModule internal constructor(
     ReactContextBaseJavaModule(reactContext),
     NativeMPVLib.EventObserver {
 
+    private val equalizer = SessionEqualizer()
     private val isInitialized = AtomicBoolean(false)
     private val invalidated = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -185,7 +186,9 @@ class MpvPlayerModule internal constructor(
             engine.init()
         }
 
-        fun destroy() = engine.destroy()
+        fun destroy() {
+            try { equalizer.close() } finally { engine.destroy() }
+        }
 
         fun command(command: Array<String>) = engine.command(command)
 
@@ -1390,7 +1393,18 @@ class MpvPlayerModule internal constructor(
                     }
                 }
 
+                // Generate a private ID, retain the default AudioTrack/OpenSL fallback. An explicitly
+                // supplied session is not ours and must never receive this app's effect.
+                val custom = if (options.hasKey("mpvOptions")) options.getMap("mpvOptions") else null
+                if (custom?.hasKey("audiotrack-session-id") != true) {
+                    runCatching { equalizer.bind(reactContext) { MPVLib.setOptionString("audiotrack-session-id", it) } }
+                        .onFailure { Log.w(TAG, "Equalizer session unavailable", it) }
+                }
                 MPVLib.init()
+                if (options.hasKey("equalizer") && !options.isNull("equalizer")) {
+                    runCatching { applyEqualizer(options.getMap("equalizer")!!) }
+                        .onFailure { Log.w(TAG, "Saved equalizer unavailable; continuing without it", it) }
+                }
                 if (appliedUserAgent == null) appliedUserAgent = MPVLib.getPropertyString("user-agent")
                 MPVLib.addObserver(this@MpvPlayerModule)
 
@@ -2497,6 +2511,44 @@ class MpvPlayerModule internal constructor(
             service.onPlaybackSpeedChanged(speed)
         } else {
             MpvServiceBridge.playbackSpeed = speed
+        }
+    }
+
+    private fun applyEqualizer(config: ReadableMap) {
+        if (readBoolean(config, "enabled") != true) {
+            equalizer.apply(null, null)
+            return
+        }
+        val bands = config.getArray("gains") ?: throw IllegalArgumentException("Missing equalizer gains")
+        require(bands.size() == EqualizerCurve.hz.size)
+        val gains = (0 until bands.size()).map {
+            val n = bands.getDouble(it)
+            require(n.isFinite() && n == n.toInt().toDouble())
+            n.toInt()
+        }
+        equalizer.apply(gains, MPVLib.getPropertyString("current-ao"))
+    }
+
+    @ReactMethod
+    fun setEqualizer(config: ReadableMap, promise: Promise) {
+        postPromise(promise, "E_EQUALIZER") { result ->
+            try {
+                check(isInitialized.get()) { "mpv not initialized" }
+                applyEqualizer(config)
+                result.resolve(null)
+            } catch (error: Exception) {
+                result.reject("E_EQUALIZER", error.message, error)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun getEqualizerStatus(promise: Promise) {
+        postPromise(promise, "E_EQUALIZER") { result ->
+            result.resolve(runCatching {
+                if (isInitialized.get()) equalizer.status(MPVLib.getPropertyString("current-ao"))
+                else "unavailable"
+            }.getOrDefault("unavailable"))
         }
     }
 

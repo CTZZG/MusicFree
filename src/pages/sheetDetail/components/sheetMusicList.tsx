@@ -1,9 +1,8 @@
 import React from "react";
-import { View } from "react-native";
+import PlaylistPanes from "@/components/musicSheetPage/playlistPanes";
 import Header from "./header";
 import MusicList from "@/components/musicList";
 import { useParams } from "@/core/router";
-import globalStyle from "@/constants/globalStyle";
 import MusicSheet, { useSheetItem } from "@/core/musicSheet";
 import { useI18N } from "@/core/i18n";
 import { RequestStateCode } from "@/constants/commonConst";
@@ -17,9 +16,9 @@ export default function SheetMusicList() {
     const { t } = useI18N();
 
     return (
-        <View style={globalStyle.flex1}>
-            <MusicList
-                Header={<Header />}
+        <PlaylistPanes header={<Header />}>
+            {inlineHeader => <MusicList
+                Header={inlineHeader}
                 musicList={musicSheet?.musicList}
                 musicSheet={musicSheet}
                 showIndex
@@ -35,7 +34,7 @@ export default function SheetMusicList() {
                         ? t("sheetDetail.favoriteEmptyHint")
                         : undefined
                 )}
-            />
-        </View>
+            />}
+        </PlaylistPanes>
     );
 }

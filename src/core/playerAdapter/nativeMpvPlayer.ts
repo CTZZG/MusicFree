@@ -1,5 +1,6 @@
 import { NativeEventEmitter, NativeModules, Platform } from "react-native";
 
+import type { EqualizerConfig, EqualizerStatus } from "./equalizer";
 import type { ReplayGainMode } from "./replayGain";
 import type { PlayerAudioInfo } from "./types";
 
@@ -57,6 +58,7 @@ export interface MpvInitializeOptions {
     /** 通知栏是否显示停止/关闭按钮 */
     showStopAction?: boolean;
     /** 音量平衡（ReplayGain），见 replayGain.ts */
+    equalizer?: EqualizerConfig;
     replayGain?: ReplayGainMode;
     /** 透传给 mpv 的额外属性（如 audio-buffer、cache 等） */
     mpvOptions?: Record<string, string>;
@@ -203,6 +205,8 @@ interface MpvPlayerNativeModule {
     setVolume(volume: number): Promise<void>;
     setRate(rate: number): Promise<void>;
     /** 音量平衡，对正在放的歌立刻生效 */
+    setEqualizer?(config: EqualizerConfig): Promise<void>;
+    getEqualizerStatus?(): Promise<EqualizerStatus>;
     setReplayGain?(mode: ReplayGainMode): Promise<void>;
     getIsPlaying(): Promise<boolean>;
     getPosition(): Promise<number>;
@@ -398,6 +402,14 @@ const NativeMpvPlayer = {
         return assertAvailable().setVolume(volume);
     },
     setRate: (rate: number) => assertAvailable().setRate(rate),
+    setEqualizer: async (config: EqualizerConfig) => {
+        const module = assertAvailable();
+        if (!module.setEqualizer) throw new Error("Equalizer not supported by this build");
+        await module.setEqualizer(config);
+        initializationOptions.equalizer = config;
+    },
+    getEqualizerStatus: (): Promise<EqualizerStatus> =>
+        assertAvailable().getEqualizerStatus?.() ?? Promise.resolve("unavailable"),
     setReplayGain: (mode: ReplayGainMode) => {
         initializationOptions.replayGain = mode;
         const module = assertAvailable();

@@ -11,6 +11,7 @@ import NativeMpvPlayer, {
 } from "./nativeMpvPlayer";
 import { encodeMpvMediaId, matchesMpvMediaId } from "./mpvMediaId";
 import { isStaleMpvRemoteCommand } from "./mpvRemoteCommandPolicy";
+import { normalizeEqualizer, type EqualizerConfig } from "./equalizer";
 import { normalizeReplayGainMode, type ReplayGainMode } from "./replayGain";
 import { isAutoLibraryMediaId } from "./autoLibraryMediaId";
 import {
@@ -298,6 +299,7 @@ export class MpvPlayerAdapter implements PlayerAdapter<MpvTrack> {
                     config?.notificationCapabilities?.includes("stop") ??
                     config?.capabilities?.includes("stop") ??
                     false,
+                equalizer: normalizeEqualizer(config?.equalizer),
                 replayGain: normalizeReplayGainMode(config?.replayGain),
             });
             this.androidAutoConnected =
@@ -1901,6 +1903,13 @@ export class MpvPlayerAdapter implements PlayerAdapter<MpvTrack> {
         // Native stores the audio preference while keeping an MV at 1x, so
         // prepared playback can restore it without waiting for JS to resume.
         await NativeMpvPlayer.setRate(rate);
+    }
+
+    setEqualizer(config: EqualizerConfig) {
+        return NativeMpvPlayer.setEqualizer(normalizeEqualizer(config));
+    }
+    getEqualizerStatus() {
+        return NativeMpvPlayer.getEqualizerStatus();
     }
 
     async setReplayGain(mode: ReplayGainMode) {

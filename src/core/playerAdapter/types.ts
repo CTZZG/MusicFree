@@ -1,3 +1,4 @@
+import type { EqualizerConfig, EqualizerStatus } from "./equalizer";
 import type { ReplayGainMode } from "./replayGain";
 
 export type PlayerBackendName = "mpv";
@@ -239,6 +240,7 @@ export interface PlayerAdapterConfig {
     remoteDuckMode?: "pause" | "lowerVolume";
     remoteDuckVolume?: number;
     /** 音量平衡（ReplayGain），见 replayGain.ts */
+    equalizer?: EqualizerConfig;
     replayGain?: ReplayGainMode;
 }
 
@@ -333,6 +335,8 @@ export interface PlayerAdapter<TTrack = PlayerAdapterTrack> {
     setVolume(volume: number): Promise<void>;
 
     /** 音量平衡（ReplayGain），改了立刻对正在放的歌生效 */
+    setEqualizer?(config: EqualizerConfig): Promise<void>;
+    getEqualizerStatus?(): Promise<EqualizerStatus>;
     setReplayGain?(mode: ReplayGainMode): Promise<void>;
 
     /** 答复 Android Auto 要的列表内容（见 libraryBrowseRequest） */

@@ -37,6 +37,8 @@ interface ILargeTitleScrollViewProps {
      * 用半透明底，背景图能透出来
      */
     translucentChrome?: boolean;
+    /** A parent spanning both panes can own the horizontal screen insets. */
+    insetHorizontal?: boolean;
     refreshControl?: React.ReactElement<RefreshControlProps>;
     children?: ReactNode;
     contentContainerStyle?: StyleProp<ViewStyle>;
@@ -57,6 +59,7 @@ export default function LargeTitleScrollView(
         subtitle,
         actions,
         translucentChrome = false,
+        insetHorizontal = true,
         refreshControl,
         children,
         contentContainerStyle,
@@ -84,7 +87,7 @@ export default function LargeTitleScrollView(
 
     return (
         // 状态栏底色是绝对定位的，顶部留白要靠安全区
-        <SafeAreaView edges={["top", "left", "right"]} style={styles.root}>
+        <SafeAreaView edges={insetHorizontal ? ["top", "left", "right"] : ["top"]} style={styles.root}>
             <StatusBar
                 backgroundColor={translucentChrome ? "transparent" : undefined}
             />

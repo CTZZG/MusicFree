@@ -959,6 +959,15 @@ export interface ILanguageData {
     "basicSettings.crossfadeEnabled.desc": string; // 上一首末尾淡出、下一首开头淡入
     "basicSettings.crossfadeSeconds": string; // 淡化时长
     "basicSettings.crossfadeSeconds.unit": string; // {{seconds}} 秒
+    "equalizer.title": string;
+    "equalizer.pending": string;
+    "equalizer.enable": string;
+    "equalizer.flat": string;
+    "equalizer.bass": string;
+    "equalizer.voice": string;
+    "equalizer.bright": string;
+    "equalizer.unavailable": string;
+    "equalizer.tip": string;
     "basicSettings.replayGain": string; // 音量平衡
     "basicSettings.replayGain.off": string; // 关闭
     "basicSettings.replayGain.track": string; // 按单曲

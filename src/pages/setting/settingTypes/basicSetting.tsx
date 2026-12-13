@@ -17,6 +17,7 @@ import PluginManager from "@/core/pluginManager";
 import { ROUTE_PATH, useNavigate } from "@/core/router";
 import trackPlayer from "@/core/trackPlayer";
 import { DEFAULT_CROSSFADE_SECONDS } from "@/core/trackPlayer/crossfadePolicy";
+import { openEqualizerSettings } from "./equalizerSettings";
 import { normalizeReplayGainMode, REPLAY_GAIN_MODES } from "@/core/playerAdapter/replayGain";
 import useColors from "@/hooks/useColors";
 import NativeUtils from "@/native/utils";
@@ -489,6 +490,7 @@ export default function BasicSetting() {
                         ),
                     ]
                     : []),
+                ...(Platform.OS === "android" ? [{ title: t("equalizer.title"), onPress: () => openEqualizerSettings(t) }] : []),
                 // 音量平衡：只认歌曲文件里的 ReplayGain 标签，改了马上对正在放的歌生效
                 createRadio(
                     t("basicSettings.replayGain"),

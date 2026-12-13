@@ -3,6 +3,7 @@ import { View } from "react-native";
 
 import Loading from "@/components/base/loading";
 import Header from "./header";
+import PlaylistPanes from "../playlistPanes";
 import MusicList from "@/components/musicList";
 import Config from "@/core/appConfig";
 import globalStyle from "@/constants/globalStyle";
@@ -43,16 +44,10 @@ export default function SheetMusicList(props: IMusicListProps) {
             {!musicList ? (
                 <Loading />
             ) : (
-                <View style={globalStyle.fwflex1}>
-                    <MusicList
+                <PlaylistPanes header={<Header canStar={canStar} musicSheet={sheetInfo} musicList={musicList} />}>
+                    {inlineHeader => <MusicList
                         showIndex
-                        Header={
-                            <Header
-                                canStar={canStar}
-                                musicSheet={sheetInfo}
-                                musicList={musicList}
-                            />
-                        }
+                        Header={inlineHeader}
                         onLoadMore={onLoadMore}
                         onRetry={onRetry}
                         state={state}
@@ -76,8 +71,8 @@ export default function SheetMusicList(props: IMusicListProps) {
                                 );
                             }
                         }}
-                    />
-                </View>
+                    />}
+                </PlaylistPanes>
             )}
         </View>
     );

@@ -4,6 +4,7 @@ import { FlashList } from "@shopify/flash-list";
 import rpx from "@/utils/rpx";
 import * as DocumentPicker from "expo-document-picker";
 import Loading from "@/components/base/loading";
+import { TabletPanes, useTabletPaneWidth } from "@/components/base/tabletPanes";
 
 import PluginManager, { Plugin, useSortedPlugins } from "@/core/pluginManager";
 import { trace } from "@/utils/log";
@@ -49,6 +50,7 @@ const TINT = {
 
 export default function PluginList() {
     const plugins = useSortedPlugins();
+    const railWidth = useTabletPaneWidth();
     const { t } = useI18N();
     const [loading, setLoading] = useState(false);
 
@@ -453,7 +455,7 @@ export default function PluginList() {
 
     const hasPlugins = (plugins?.length ?? 0) > 0;
 
-    const listHeader = (
+    const actions = (
         <View>
             <GroupedSection dividerInset={58}>
                 <GroupedRow
@@ -494,17 +496,13 @@ export default function PluginList() {
                     onPress={onUpdateAllClick}
                 />
             </GroupedSection>
-            {hasPlugins ? (
-                <ThemeText
-                    accessibilityRole="header"
-                    fontSize="description"
-                    fontColor="textSecondary"
-                    style={style.sectionTitle}>
-                    {t("pluginSetting.section.installed")}
-                </ThemeText>
-            ) : null}
         </View>
     );
+    const installedHeading = hasPlugins ? (
+        <ThemeText accessibilityRole="header" fontSize="description" fontColor="textSecondary"
+            style={style.sectionTitle}>{t("pluginSetting.section.installed")}</ThemeText>
+    ) : null;
+    const listHeader = <View>{actions}{installedHeading}</View>;
 
     const listFooter = (
         <View style={{ paddingBottom: bottomInset }}>
@@ -548,16 +546,20 @@ export default function PluginList() {
             {loading ? (
                 <Loading />
             ) : (
-                <FlashList
-                    style={style.list}
-                    ListHeaderComponent={listHeader}
-                    ListEmptyComponent={PluginListEmpty}
-                    ListFooterComponent={listFooter}
-                    data={plugins ?? []}
-                    drawDistance={rpx(320)}
-                    keyExtractor={keyExtractor}
-                    renderItem={renderPluginItem}
-                />
+                <TabletPanes railWidth={railWidth} rail={
+                    <ScrollView>{actions}{listFooter}</ScrollView>
+                }>
+                    <FlashList
+                        style={style.list}
+                        ListHeaderComponent={railWidth ? installedHeading : listHeader}
+                        ListEmptyComponent={PluginListEmpty}
+                        ListFooterComponent={railWidth ? <View style={{ height: bottomInset }} /> : listFooter}
+                        data={plugins ?? []}
+                        drawDistance={rpx(320)}
+                        keyExtractor={keyExtractor}
+                        renderItem={renderPluginItem}
+                    />
+                </TabletPanes>
             )}
         </HorizontalSafeAreaView>
     );
