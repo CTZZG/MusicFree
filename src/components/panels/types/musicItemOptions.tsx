@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PanelBase from "../base/panelBase";
 import { FlatList } from "react-native-gesture-handler";
 import musicHistory from "@/core/musicHistory";
-import { showDialog } from "@/components/dialogs/useDialog";
+import { getCurrentDialog, showDialog } from "@/components/dialogs/useDialog";
 import { hidePanel, showPanel } from "../usePanel";
 import Divider from "@/components/base/divider";
 import { iconSizeConst } from "@/constants/uiConst";
@@ -27,6 +27,7 @@ import TrackPlayer from "@/core/trackPlayer";
 import mediaCache from "@/core/mediaCache";
 import { IIconName } from "@/components/base/icon.tsx";
 import MusicSheet from "@/core/musicSheet";
+import { showDownloadResult } from "@/utils/downloadResult";
 import downloader from "@/core/downloader";
 import { getMediaExtraProperty } from "@/utils/mediaExtra";
 import lyricManager from "@/core/lyricManager";
@@ -81,6 +82,8 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
     const safeAreaInsets = useSafeAreaInsets();
 
     const downloaded = LocalMusicSheet.useLocalMusic(musicItem);
+    const appDownload = downloaded?.$?.appDownload === true;
+    const localFile = downloaded?.$?.localPath;
     const localFileExists = LocalMusicSheet.useLocalFileExists(musicItem);
     const hiddenLocalMusic = LocalMusicSheet.useIsHidden(musicItem);
     const associatedLrc = getMediaExtraProperty(musicItem, "associatedLrc");
@@ -214,14 +217,14 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
                     musicItem,
                     type: "download",
                     async onQualityPress(quality) {
-                        downloader.download(musicItem, quality);
+                        showDownloadResult(downloader.download(musicItem, quality), t);
                     },
                 });
             },
         },
         {
             icon: "check-circle-outline",
-            title: t("panel.musicItemOptions.downloaded"),
+            title: t(appDownload ? "panel.musicItemOptions.downloaded" : "localMusic.inLibrary"),
             show: !!downloaded,
         },
         {
@@ -323,7 +326,7 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
         },
         {
             icon: "trash-outline",
-            title: t("common.delete"),
+            title: t(musicSheet?.id === localMusicSheetId ? "localMusic.removeFromLibrary" : "common.delete"),
             show: !!musicSheet,
             onPress: async () => {
                 if (musicSheet?.id === localMusicSheetId) {
@@ -370,17 +373,24 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
         },
         {
             icon: "trash-outline",
-            title: t("panel.musicItemOptions.deleteLocalDownload"),
-            show: !!downloaded,
-            onPress: () => {
+            title: t(appDownload ? "localMusic.deleteAppFile" : "localMusic.deleteOriginalFile"),
+            show: !!downloaded && !!localFile && localFileExists !== false,
+            onPress: async () => {
+                if (!downloaded || !localFile) return;
+                hidePanel();
+                const dialogId = getCurrentDialog().id;
+                const file = await LocalMusicSheet.describeLocalFile(localFile);
+                if (getCurrentDialog().id !== dialogId) return;
                 showDialog("SimpleDialog", {
-                    title: t("panel.musicItemOptions.deleteLocalDownload"),
-                    content: t(
-                        "panel.musicItemOptions.deleteLocalDownloadConfirm",
-                    ),
+                    title: t(appDownload ? "localMusic.deleteAppFile" : "localMusic.deleteOriginalFile"),
+                    content: t(appDownload ? "localMusic.confirmDeleteDownload" : "localMusic.confirmDeleteOriginal", { file }),
+                    okText: t("common.delete"),
                     async onOk() {
                         try {
-                            await LocalMusicSheet.removeMusic(musicItem, true);
+                            if (!await LocalMusicSheet.removeMusic(downloaded, true)) {
+                                Toast.warn(t("localMusic.fileChanged"));
+                                return;
+                            }
                             Toast.success(t("toast.deleteSuccess"));
                         } catch (e: any) {
                             Toast.warn(
@@ -391,7 +401,6 @@ export default function MusicItemOptions(props: IMusicItemOptionsProps) {
                         }
                     },
                 });
-                hidePanel();
             },
         },
         {

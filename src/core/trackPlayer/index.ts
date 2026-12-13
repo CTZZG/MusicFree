@@ -1616,6 +1616,9 @@ class TrackPlayer
             this.rememberQueueUndo("remove", 1, playList, laterQueue);
         }
         await completion;
+        if (newPlayList.length === 0 && editIntent === this.queueEditIntent) {
+            this.clearEmptyQueueSnapshot();
+        }
         return "done";
     }
 
@@ -2639,6 +2642,13 @@ class TrackPlayer
     }
 
     // 清空播放队列
+    private clearEmptyQueueSnapshot() {
+        if (this.playList.length || this.playLaterQueue.length || this.currentMusic) return;
+        PersistStatus.set("music.musicItem", undefined);
+        this.setPersistedPlaybackProgress(0);
+        this.backend.clearWidgetSnapshot?.().catch(() => undefined);
+    }
+
     async clearPlayList(undoable = false): Promise<void> {
         const before = this.playList;
         const later = this.playLaterQueue;
@@ -2657,8 +2667,7 @@ class TrackPlayer
         if (editIntent !== this.queueEditIntent || clearedPlaybackIntent !== this.queuePlaybackIntent || this.playList.length || this.playLaterQueue.length) {
             return;
         }
-        PersistStatus.set("music.musicItem", undefined);
-        this.setPersistedPlaybackProgress(0);
+        this.clearEmptyQueueSnapshot();
         if (undoable) {
             this.rememberQueueUndo("clear", before.length + later.length, before, later);
         }

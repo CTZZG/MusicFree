@@ -5,7 +5,8 @@ const mockHideDialog = jest.fn();
 let mockActions: Array<{ title: string; type?: string; onPress?: () => void }> = [];
 
 jest.mock("../useDialog", () => ({
-    hideDialog: () => mockHideDialog(),
+    hideDialog: (id?: number) => mockHideDialog(id),
+    getCurrentDialog: () => ({ id: 41 }),
 }));
 jest.mock("@/core/i18n", () => ({
     useI18N: () => ({
@@ -62,4 +63,31 @@ describe("SimpleDialog", () => {
         act(() => mockActions[1].onPress?.());
         expect(mockHideDialog).toHaveBeenCalledTimes(2);
     });
+});
+
+it("keeps an async draft after a failed save, suppresses repeats and closes only the original dialog", async () => {
+    let finish!: (result: boolean) => void;
+    const onOk = jest.fn(() => new Promise<boolean>(resolve => {
+        finish = resolve;
+    }));
+    mockHideDialog.mockClear();
+    act(() => {
+        create(<SimpleDialog title="Draft" content="test" waitForOk onOk={onOk} />);
+    });
+    const press = mockActions[1].onPress!;
+    act(() => {
+        press();
+        press();
+    });
+    expect(onOk).toHaveBeenCalledTimes(1);
+    expect(mockHideDialog).not.toHaveBeenCalled();
+    await act(async () => {
+        finish(false);
+    });
+    expect(mockHideDialog).not.toHaveBeenCalled();
+    act(() => mockActions[1].onPress?.());
+    await act(async () => {
+        finish(true);
+    });
+    expect(mockHideDialog).toHaveBeenCalledWith(41);
 });

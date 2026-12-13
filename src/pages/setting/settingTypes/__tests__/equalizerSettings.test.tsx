@@ -49,7 +49,9 @@ it("edits presets and individual bands without applying until confirmation", asy
 it("does not claim or persist a setting rejected by an unavailable output", async () => {
     mockApply.mockRejectedValueOnce(new Error("no session"));
     openEqualizerSettings(t);
-    await mockDialog.mock.calls[0][1].onOk();
+    const dialog = mockDialog.mock.calls[0][1];
+    expect(dialog.waitForOk).toBe(true);
+    expect(await dialog.onOk()).toBe(false);
     expect(mockSave).not.toHaveBeenCalled();
     expect(mockWarn).toHaveBeenCalledWith("equalizer.unavailable");
 });

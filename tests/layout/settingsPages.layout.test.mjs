@@ -20,17 +20,19 @@ import {
     renderLayout,
     strictStub,
 } from './harness.mjs';
-import {FlashListGrid, createEnv, createPageStubs, pageMusicBarLayout} from './stubs.mjs';
+import {FlashListGrid, inAppFontScaleScope, createEnv, createPageStubs, pageMusicBarLayout} from './stubs.mjs';
 
 const h = React.createElement;
 const noop = () => {};
 
-const DEVICES = [
+const PHONES = [
     {name: '320×640', width: 320, height: 640, scale: 2, insets: {top: 24, right: 0, bottom: 48, left: 0}},
     {name: "the user's phone 363×806", width: 363, height: 806, scale: 3.5, insets: {top: 36, right: 0, bottom: 20, left: 0}},
     {name: 'landscape 806×363', width: 806, height: 363, scale: 3.5, insets: {top: 0, right: 24, bottom: 20, left: 24}},
 ];
-const LANGUAGES = ['zh-CN', 'en-US'];
+const DEVICES = PHONES.flatMap(device => [1, 1.3, 1.5, 2].map(fontScale =>
+    ({...device, fontScale, name: device.name + ' ' + fontScale + '×'})));
+const LANGUAGES = ['zh-CN', 'zh-TW', 'en-US'];
 const CARD_MARGIN = 16;
 const MIN_ROW_HEIGHT = 44;
 
@@ -147,14 +149,81 @@ function renderPluginList(env, plugins) {
     };
     const loader = createModuleLoader(stubs);
     const PluginList = loader.load('@/pages/setting/settingTypes/pluginSetting/views/pluginList').default;
-    // setting 路由没有登记字体迁移（fontScaleMigration），ThemeText 不跟随系统字体
-    const rendered = renderLayout(h(PluginList), {env, width: env.window.width, height: env.window.height});
+    const rendered = renderLayout(inAppFontScaleScope(loader, {route: 'setting'}, h(PluginList)), {env, width: env.window.width, height: env.window.height});
     return {...rendered, t: loader.load('@/core/i18n').default.t, navigated, panels};
 }
+
+function renderSubscriptions(env) {
+    const dialogs = [];
+    const loader = createModuleLoader({
+        ...createPageStubs(env),
+        '@react-navigation/native': strictStub('navigation', {
+            useNavigation: () => ({goBack: noop}),
+            useTheme: () => ({dark: false}),
+        }),
+        '@react-native-clipboard/clipboard': strictStub('clipboard', {default: {setString: noop}}),
+        '@/components/dialogs/useDialog': strictStub('dialogs', {
+            showDialog: (name, props) => dialogs.push({name, props}),
+        }),
+        '@/pages/setting/settingTypes/pluginSetting/installPluginUtils': strictStub('installPluginUtils', {
+            getPluginSubscriptionUrlKind: () => 'collection',
+        }),
+    });
+    const Subscribe = loader.load('@/pages/setting/settingTypes/pluginSetting/views/pluginSubscribe').default;
+    const rendered = renderLayout(inAppFontScaleScope(loader, {route: 'setting'}, h(Subscribe)), {
+        env, width: env.window.width, height: env.window.height,
+    });
+    return {...rendered, dialogs, t: loader.load('@/core/i18n').default.t};
+}
+
+test('a saved subscription keeps a single add action and names both row actions', () => {
+    const saved = JSON.stringify([{name: 'Source', url: 'https://example.invalid/index.json'}]);
+    const env = createEnv({...PHONES[0], config: {'plugin.subscribeUrl': saved}});
+    const {root, unmount, dialogs, t} = renderSubscriptions(env);
+    try {
+        assert.equal(findAll(root, r => isText(r) && r.text === t('pluginSetting.subscription.emptyHint')).length, 0);
+        for (const key of ['pluginSetting.fabOptions.updateSubscription', 'pluginSetting.subscription.copyUrl']) {
+            assert.ok(isButton(findOne(root, byLabel(t(key)), key)));
+        }
+        findOne(root, byLabel(t('common.add')), 'add subscription').props.onPress();
+        assert.equal(dialogs.length, 1);
+        assert.equal(dialogs[0].name, 'SubscribePluginDialog');
+        assert.equal(dialogs[0].props.editingIndex, undefined);
+    } finally {
+        unmount();
+    }
+});
 
 for (const device of DEVICES) {
     for (const language of LANGUAGES) {
         const where = `${device.name}, ${language}`;
+
+        test(`subscription empty state keeps margins and an inline add action, ${where}`, () => {
+            const env = createEnv({...device, language});
+            const {root, unmount, dialogs, t} = renderSubscriptions(env);
+            try {
+                const hint = findOne(root, r => isText(r) && r.text === t('pluginSetting.subscription.emptyHint'), 'hint');
+                const edges = contentEdges(device);
+                assert.ok(hint.frame.x >= edges.left + CARD_MARGIN - 0.5, describeFrame(hint.frame));
+                assert.ok(rightOf(hint.frame) <= edges.right - CARD_MARGIN + 0.5, describeFrame(hint.frame));
+                const add = findOne(root, byLabel(t('common.add')), 'add subscription');
+                const scroll = findOne(root, r => r.type === 'ScrollView', 'subscription list');
+                assert.ok(findAll(scroll, isButton).includes(add), 'action scrolls with the hint on short screens');
+                assert.ok(add.frame.height >= 47.5 && add.frame.width >= 47.5);
+                assert.ok(add.frame.y >= bottomOf(hint.frame));
+                assert.equal(clippingAncestor(add), null, 'action is reachable');
+                for (const text of findAll(scroll, isText)) {
+                    assertReadable(text, text.text);
+                    assert.equal(text.textInfo.truncated, false);
+                }
+                add.props.onPress();
+                assert.equal(dialogs.length, 1);
+                assert.equal(dialogs[0].name, 'SubscribePluginDialog');
+                assert.equal(typeof dialogs[0].props.onSubmit, 'function');
+            } finally {
+                unmount();
+            }
+        });
 
         test(`plugin management shows its actions on the page, ${where}`, () => {
             const env = createEnv({...device, language});
@@ -288,7 +357,7 @@ function renderAbout(env) {
         {style: {flex: 1, paddingTop: env.insets.top + 48, paddingLeft: env.insets.left, paddingRight: env.insets.right, paddingBottom: env.insets.bottom}},
         h(AboutSetting),
     );
-    const rendered = renderLayout(page, {env, width: env.window.width, height: env.window.height});
+    const rendered = renderLayout(inAppFontScaleScope(loader, {route: 'setting'}, page), {env, width: env.window.width, height: env.window.height});
     return {...rendered, t: loader.load('@/core/i18n').default.t, opened, links: loader.load('@/constants/projectLinks')};
 }
 
@@ -335,7 +404,7 @@ for (const device of DEVICES) {
                 assertReadable(notice, 'license notice');
                 assert.ok(!notice.textInfo.truncated, 'license notice is shown in full');
 
-                // 构建信息：名称一行完整显示，值在右边，较长的值折行也不压到名称、不出卡片
+                // 构建信息在系统大字下改成上下两行，名称与值均应完整可读。
                 const edges = contentEdges(device);
                 const infoLabels = ['version', 'commit', 'date', 'signing', 'player', 'runtime'].map(key => t(`about.build.${key}`));
                 for (const label of infoLabels) {
@@ -344,11 +413,16 @@ for (const device of DEVICES) {
                     assert.ok(row.frame.height >= MIN_ROW_HEIGHT - 0.5, `${label} row is tall enough`);
                     assert.ok(row.frame.x >= edges.left + CARD_MARGIN - 0.5 && rightOf(row.frame) <= edges.right - CARD_MARGIN + 0.5, `${label} row keeps the card margins`);
                     assertReadable(labelText, `${label} label`);
-                    assert.equal(labelText.textInfo.shownLines, 1, `${label} label stays on one line`);
+                    if (device.fontScale <= 1.3) assert.equal(labelText.textInfo.shownLines, 1, `${label} label stays on one line`);
                     assert.ok(!labelText.textInfo.truncated, `${label} label is shown in full`);
                     assertReadable(valueText, `${label} value`);
                     assert.ok(!valueText.textInfo.truncated, `${label} value is shown in full`);
-                    assert.ok(valueText.frame.x >= rightOf(labelText.frame) - 0.5, `${label} value does not overlap its label`);
+                    if (device.fontScale > 1.3) {
+                        assert.ok(valueText.frame.y >= bottomOf(labelText.frame) - 0.5, `${label} value below label`);
+                        assert.ok(valueText.frame.width >= row.frame.width - 33, `${label} value uses the available width`);
+                    } else {
+                        assert.ok(valueText.frame.x >= rightOf(labelText.frame) - 0.5, `${label} value does not overlap its label`);
+                    }
                     assert.ok(contains(row.frame, valueText.frame, 1), `${label} value stays in its row`);
                 }
                 findOne(root, record => isText(record) && record.text === BUILD_INFO.player, 'player version');

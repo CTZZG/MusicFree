@@ -3,6 +3,8 @@ import {
     musicHistorySheetId,
     RequestStateCode,
 } from "@/constants/commonConst";
+import { showDialog } from "@/components/dialogs/useDialog";
+import { showDownloadResult } from "@/utils/downloadResult";
 import downloader from "@/core/downloader";
 import { useI18N } from "@/core/i18n";
 import LocalMusicSheet from "@/core/localMusicSheet";
@@ -113,8 +115,6 @@ export default function MusicList(props: IMusicListProps) {
     const [selectedKeys, setSelectedKeys] = useState<Set<string>>(
         () => new Set(),
     );
-    const [selectionAnchorIndex, setSelectionAnchorIndex] =
-        useState<number | null>(null);
     const selectionMode = selectedKeys.size > 0;
     const musicBarFloatingOffset = useMusicBarFloatingOffset(rpx(12));
     const selectionSpacerStyle = useMemo(
@@ -271,7 +271,6 @@ export default function MusicList(props: IMusicListProps) {
     useEffect(() => {
         if (!musicList?.length) {
             setSelectedKeys(prev => (prev.size ? new Set() : prev));
-            setSelectionAnchorIndex(prev => (prev === null ? prev : null));
             return;
         }
         setSelectedKeys(prev => {
@@ -287,11 +286,6 @@ export default function MusicList(props: IMusicListProps) {
             });
             if (!changed && next.size === prev.size) {
                 return prev;
-            }
-            if (!next.size) {
-                setSelectionAnchorIndex(prevAnchor =>
-                    prevAnchor === null ? prevAnchor : null,
-                );
             }
             return next;
         });
@@ -311,61 +305,49 @@ export default function MusicList(props: IMusicListProps) {
 
     const clearSelection = useCallback(() => {
         setSelectedKeys(new Set());
-        setSelectionAnchorIndex(null);
     }, []);
 
     const selectAll = useCallback(() => {
         const list = musicList ?? [];
         setSelectedKeys(new Set(list.map(item => getMediaUniqueKey(item))));
-        setSelectionAnchorIndex(list.length ? 0 : null);
     }, [musicList]);
 
     const toggleSelectionAt = useCallback(
-        (index: number, musicItem: IMusic.IMusicItem) => {
+        (_index: number, musicItem: IMusic.IMusicItem) => {
             const key = getMediaUniqueKey(musicItem);
             setSelectedKeys(prev => {
-                if (
-                    selectionAnchorIndex !== null &&
-                    prev.size === 1 &&
-                    !prev.has(key)
-                ) {
-                    const start = Math.min(selectionAnchorIndex, index);
-                    const end = Math.max(selectionAnchorIndex, index);
-                    const next = new Set(prev);
-                    (musicList ?? []).slice(start, end + 1).forEach(item => {
-                        next.add(getMediaUniqueKey(item));
-                    });
-                    return next;
-                }
-
                 const next = new Set(prev);
-                if (next.has(key)) {
-                    next.delete(key);
-                    if (!next.size) {
-                        setSelectionAnchorIndex(null);
+                if (next.delete(key)) return next;
+                // Filtering and sorting change row numbers. Resolve both ends
+                // from the current list before extending a single selection.
+                const list = musicList ?? [];
+                const end = list.findIndex(item => getMediaUniqueKey(item) === key);
+                if (end < 0) return prev;
+                if (prev.size === 1) {
+                    const start = list.findIndex(item => prev.has(getMediaUniqueKey(item)));
+                    if (start >= 0) {
+                        for (let i = Math.min(start, end); i <= Math.max(start, end); i++) {
+                            next.add(getMediaUniqueKey(list[i]));
+                        }
+                        return next;
                     }
-                } else {
-                    next.add(key);
-                    if (selectionAnchorIndex === null) {
-                        setSelectionAnchorIndex(index);
-                    }
+                    next.clear();
                 }
+                next.add(key);
                 return next;
             });
         },
-        [musicList, selectionAnchorIndex],
+        [musicList],
     );
 
     const enterSelectionMode = useCallback(
-        (index: number, musicItem: IMusic.IMusicItem) => {
+        (_index: number, musicItem: IMusic.IMusicItem) => {
             setSelectedKeys(new Set([getMediaUniqueKey(musicItem)]));
-            setSelectionAnchorIndex(index);
         },
         [],
     );
 
-    // 用 ref 持有最新依赖，使传给每个列表项的回调保持稳定引用，
-    // 避免 musicList / selectionAnchorIndex 变化时所有 item 的回调全部失效。
+    // Keep row callbacks stable while reading the latest collection.
     const itemPressContextRef = useRef({
         selectionMode,
         onItemPress,
@@ -695,9 +677,9 @@ export default function MusicList(props: IMusicListProps) {
                             if (!selectedItems.length) {
                                 return;
                             }
-                            downloader.download(selectedItems);
-                            Toast.success(t("toast.beginDownload"));
-                            clearSelection();
+                            if (showDownloadResult(downloader.download(selectedItems), t)) {
+                                clearSelection();
+                            }
                         }}
                     />
                     {canRemoveSelected ? (
@@ -706,7 +688,18 @@ export default function MusicList(props: IMusicListProps) {
                             title={t("common.delete")}
                             disabled={!selectedCount}
                             onPress={() => {
-                                void removeSelectedItems();
+                                showDialog("SimpleDialog", {
+                                    title: t("musicList.selection.remove"),
+                                    content: t("musicList.selection.confirm", { count: selectedCount }),
+                                    okText: t("musicList.selection.remove"),
+                                    onOk: async () => {
+                                        try {
+                                            await removeSelectedItems();
+                                        } catch {
+                                            Toast.warn(t("musicList.selection.removeFailed"));
+                                        }
+                                    },
+                                });
                             }}
                         />
                     ) : null}

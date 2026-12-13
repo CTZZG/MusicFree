@@ -113,8 +113,8 @@ function assertFavoriteEntry(root, t, count, device) {
 
 for (const device of DEVICES) {
     for (const mode of ['grid', 'list']) {
-        for (const language of ['zh-CN', 'en-US']) {
-            for (const fontScale of [1, 2]) {
+        for (const language of ['zh-CN', 'zh-TW', 'en-US']) {
+            for (const fontScale of [1, 1.3, 1.5, 2]) {
                 test(`library ${mode}, ${device.width} dp, ${language}, font scale ${fontScale}`, () => {
                     const env = createEnv({...device, language, fontScale, config: {'library.playlistView': mode}});
                     const {root, unmount, t, musicBarLayout} = renderLibrary(env);
@@ -220,7 +220,7 @@ for (const device of DEVICES) {
 
 for (const device of DEVICES) {
     for (const mode of ['grid', 'list']) {
-        for (const language of ['zh-CN', 'en-US']) {
+        for (const language of ['zh-CN', 'zh-TW', 'en-US']) {
             test(`library saved pins/groups and filters, ${mode}, ${device.width} dp, ${language}, font scale 2`, () => {
                 const env = createEnv({...device, language, fontScale: 2, config: {
                     'library.playlistView': mode,
@@ -270,8 +270,8 @@ for (const device of DEVICES) {
 
 // 新装的应用只有一个空的「我喜欢」：「我的歌单」下面直接给新建和导入，不再是空列表
 for (const device of DEVICES) {
-    for (const language of ['zh-CN', 'en-US']) {
-        for (const fontScale of [1, 2]) {
+    for (const language of ['zh-CN', 'zh-TW', 'en-US']) {
+        for (const fontScale of [1, 1.3, 1.5, 2]) {
             test(`library without own playlists, ${device.width} dp, ${language}, font scale ${fontScale}`, () => {
                 const env = createEnv({...device, language, fontScale, config: {'library.playlistView': 'list'}});
                 const {root, unmount, t} = renderLibrary(env, [{id: 'favorite', title: '我喜欢', worksNum: 0}]);

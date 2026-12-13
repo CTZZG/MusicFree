@@ -6,6 +6,7 @@ import StatusBar from "@/components/base/statusBar";
 import { ROUTE_PATH, useNavigate, useParams } from "@/core/router";
 import { useNavigation } from "@react-navigation/native";
 import { TabletPanes, useTabletPaneWidth } from "@/components/base/tabletPanes";
+import { LastfmAuthorizationProvider } from "./lastfmAuthorization";
 import CategoryRail from "./categoryRail";
 import HorizontalSafeAreaView from "@/components/base/horizontalSafeAreaView.tsx";
 import AppBar from "@/components/base/appBar";
@@ -34,18 +35,20 @@ export default function Setting() {
                 <settingItem.component />
             ) : (
                 <HorizontalSafeAreaView style={style.wrapper}>
-                    <TabletPanes railWidth={railWidth} rail={
-                        <CategoryRail active={resolvedType} onSelect={next => {
+                    <LastfmAuthorizationProvider>
+                        <TabletPanes railWidth={railWidth} rail={
+                            <CategoryRail active={resolvedType} onSelect={next => {
                             // Sibling categories share the same stack entry; child screens still push normally.
-                            if (next === "plugin") {
-                                navigate(ROUTE_PATH.SETTING, { type: next });
-                            } else {
-                                navigation.setParams({ type: next });
-                            }
-                        }} />
-                    }>
-                        <settingItem.component key={resolvedType} />
-                    </TabletPanes>
+                                if (next === "plugin") {
+                                    navigate(ROUTE_PATH.SETTING, { type: next });
+                                } else {
+                                    navigation.setParams({ type: next });
+                                }
+                            }} />
+                        }>
+                            <settingItem.component key={resolvedType} />
+                        </TabletPanes>
+                    </LastfmAuthorizationProvider>
                 </HorizontalSafeAreaView>
             )}
         </SafeAreaView>

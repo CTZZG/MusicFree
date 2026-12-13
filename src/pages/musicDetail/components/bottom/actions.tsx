@@ -3,6 +3,7 @@ import { InteractionManager, Pressable, StyleSheet, View } from "react-native";
 import Icon, { IIconName } from "@/components/base/icon.tsx";
 import { showPanel } from "@/components/panels/usePanel";
 import { MusicRepeatModeInfo } from "@/constants/trackPlayerConst";
+import { showDownloadResult } from "@/utils/downloadResult";
 import downloader from "@/core/downloader";
 import { useI18N } from "@/core/i18n";
 import LocalMusicSheet from "@/core/localMusicSheet";
@@ -110,7 +111,7 @@ export default function PlayerActions(props: IPlayerActionsProps) {
                             type: "download",
                             musicItem,
                             async onQualityPress(quality) {
-                                downloader.download(musicItem, quality);
+                                showDownloadResult(downloader.download(musicItem, quality), t);
                             },
                         });
                     }

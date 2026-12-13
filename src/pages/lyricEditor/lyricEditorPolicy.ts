@@ -112,6 +112,37 @@ export function serializeLyricForEditing(parsed: IParsedLyricForEditing) {
             return (unchanged ? raw : edited.map(serializeLine).join(ending || "\n")) + ending;
         }).join("");
     }
+    if (source) {
+        // Reordered or inserted lyrics replace verse slots. Keep physical tag
+        // rows, empty separators, repeated metadata and original line endings.
+        const newline = source.rows.find(row => row.ending)?.ending || "\n";
+        const singleRows = new Map(source.rows.filter(row => row.entries.length === 1)
+            .map(row => [row.entries[0].id, row]));
+        const render = (line: IEditableLyricLine) => {
+            const row = singleRows.get(line.id);
+            const original = row?.entries[0];
+            return row && original?.text === line.text && original.timeMs === line.timeMs
+                ? row.raw : serializeLine(line);
+        };
+        let cursor = 0;
+        let result = "";
+        for (const row of source.rows) {
+            if (!row.entries.length) {
+                result += row.raw + row.ending;
+                continue;
+            }
+            const block = sortedLines.slice(cursor, cursor + row.entries.length);
+            cursor += block.length;
+            if (block.length) result += block.map(render).join(row.ending || newline) + row.ending;
+        }
+        if (cursor < sortedLines.length) {
+            const trailing = /[\r\n]$/.test(result);
+            if (result && !trailing) result += newline;
+            result += sortedLines.slice(cursor).map(render).join(newline);
+            if (trailing) result += newline;
+        }
+        return result;
+    }
     const metaLines = Object.entries(parsed.meta)
         .filter(([, value]) => !!value)
         .map(([key, value]) => `[${key}:${value}]`);

@@ -10,14 +10,33 @@ import useColors from "@/hooks/useColors";
 import rpx from "@/utils/rpx";
 import React, { useState } from "react";
 import { StyleSheet } from "react-native";
+import LocalMusicSheet from "@/core/localMusicSheet";
+import { useSheetItem } from "@/core/musicSheet";
 import SearchResult from "./searchResult";
 import { filterPlaylist, indexPlaylist, type SearchIndex } from "./searchIndex";
 
 const emptyList: IMusic.IMusicItem[] = [];
 
 export default function SearchMusicList() {
-    const { musicList, musicSheet } = useParams<"search-music-list">();
-    const collection = musicList ?? emptyList;
+    const { sheetId, local, musicList, musicSheet } = useParams<"search-music-list">();
+    if (sheetId) return <EditableSheetSearch key={sheetId} id={sheetId} />;
+    if (local) return <LocalSearch />;
+    return <CollectionSearch collection={musicList ?? emptyList} musicSheet={musicSheet} />;
+}
+
+function EditableSheetSearch({ id }: { id: string }) {
+    const sheet = useSheetItem(id);
+    return <CollectionSearch collection={sheet.musicList ?? emptyList} musicSheet={sheet} />;
+}
+
+function LocalSearch() {
+    return <CollectionSearch collection={LocalMusicSheet.useMusicList() ?? emptyList} />;
+}
+
+function CollectionSearch({ collection, musicSheet }: {
+    collection: IMusic.IMusicItem[];
+    musicSheet?: IMusic.IMusicSheetItem;
+}) {
     const [query, setQuery] = useState("");
     const [indexed, setIndexed] = useState<{ list: typeof collection; index: SearchIndex }>();
     const needsPinyin = /[a-z]/i.test(query);
@@ -62,7 +81,7 @@ const style = StyleSheet.create({
         minWidth: rpx(375),
         flex: 1,
         borderRadius: rpx(64),
-        height: rpx(64),
+        minHeight: Math.max(44, rpx(64)),
         fontSize: rpx(32),
     },
     input: {

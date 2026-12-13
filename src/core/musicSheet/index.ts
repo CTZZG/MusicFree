@@ -141,6 +141,14 @@ class MusicSheetClazz implements IInjectable {
         return this.unavailable.has(sheetId);
     }
 
+    subscribeFavorite(callback: () => void) {
+        const onChange = ({ sheetId }: { sheetId: string }) => {
+            if (sheetId === "favorite") callback();
+        };
+        ee.on("UpdateMusicList", onChange);
+        return () => ee.off("UpdateMusicList", onChange);
+    }
+
     get importReferencesReady() {
         return this.initialized && this.unavailable.size === 0;
     }

@@ -478,6 +478,7 @@ class PluginManager implements IPluginManager, IInjectable {
         try {
             funcCode = (
                 await remoteHttpClient.get(url, {
+                    ...(config?.timeout ? { timeout: config.timeout } : {}),
                     // Do not follow a validated HTTPS URL into an HTTP/private
                     // endpoint. Callers can explicitly provide a new URL.
                     maxRedirects: 0,

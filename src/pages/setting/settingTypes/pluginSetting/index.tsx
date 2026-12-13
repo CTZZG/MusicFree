@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useEffect } from "react";
+import { playbackRecovery } from "@/core/trackPlayer/playbackRecovery";
+import PluginRetry from "./components/pluginRetry";
 
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import PluginList from "./views/pluginList";
@@ -32,6 +34,12 @@ const routes = [
 export default function PluginSetting() {
     const params = useParams<"setting">();
     const colors = useColors();
+    const noticeId = params?.playbackNoticeId;
+    useEffect(() => {
+        if (noticeId === undefined) return;
+        playbackRecovery.inspect(noticeId, true);
+        return () => playbackRecovery.inspect(noticeId, false);
+    }, [noticeId]);
     const requestedInitialRouteName = params?.initialPluginSettingRoute;
     const initialRouteName = requestedInitialRouteName &&
         routes.some(route => route.path === requestedInitialRouteName)
@@ -60,7 +68,10 @@ export default function PluginSetting() {
                         initialParams={{
                             initialPluginName: params?.initialPluginName,
                         }}>
-                        {() => <RouteComponent />}
+                        {() => RouteComponent === PluginList
+                            ? <PluginList focusName={params?.initialPluginName}
+                                recovery={noticeId === undefined ? null : <PluginRetry noticeId={noticeId} />} />
+                            : <RouteComponent />}
                     </Stack.Screen>
                 );
             })}

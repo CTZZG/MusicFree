@@ -17,6 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { timingConfig } from "@/constants/commonConst";
 import useColors from "@/hooks/useColors";
+import { useThemeTextFontScale } from "@/components/base/fontScaleScope";
 import ThemeText from "@/components/base/themeText";
 import Divider from "@/components/base/divider";
 import { fontSizeConst } from "@/constants/uiConst";
@@ -208,7 +209,8 @@ function Actions(props: IDialogActionsProps) {
 
     const colors = useColors();
     // iOS 提示框：两个以内的按钮并排，更多时竖排，按钮之间是发丝分隔线
-    const stacked = (validActions?.length ?? 0) > 2;
+    const fontScale = useThemeTextFontScale();
+    const stacked = (validActions?.length ?? 0) > 2 || fontScale > 1.3;
 
     const _children = validActions?.length ? (
         <>
@@ -274,6 +276,9 @@ function BottomButton(props: {
         <TouchableOpacity
             activeOpacity={0.5}
             accessibilityRole="button"
+            accessibilityLabel={text}
+            accessibilityState={{ disabled: !onPress }}
+            disabled={!onPress}
             onPress={onPress}
             style={[
                 styles.bottomBtn,
@@ -283,7 +288,8 @@ function BottomButton(props: {
             <ThemeText
                 fontSize="title"
                 fontColor="primary"
-                numberOfLines={1}
+                numberOfLines={stacked ? undefined : 2}
+                style={styles.centeredText}
                 fontWeight={type === "primary" ? "semibold" : "regular"}>
                 {text}
             </ThemeText>
@@ -299,11 +305,13 @@ const styles = StyleSheet.create({
         flexShrink: 0,
         justifyContent: "center",
         alignItems: "center",
-        height: 46,
+        minHeight: 48,
+        paddingVertical: 8,
         paddingHorizontal: 8,
     },
     bottomBtnStacked: {
         flex: 0,
+        flexBasis: "auto",
         width: "100%",
     },
     backContainer: {

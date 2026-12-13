@@ -17,7 +17,7 @@ import { GroupedRow, GroupedSection } from "@/components/base/groupedList";
 import Icon from "@/components/base/icon.tsx";
 import LargeTitleScrollView from "@/components/base/largeTitleScrollView";
 import ThemeText from "@/components/base/themeText";
-import { showDialog } from "@/components/dialogs/useDialog";
+import { useLanguagePicker } from "../setting/languagePicker";
 import { showPanel } from "@/components/panels/usePanel";
 import { ImgAsset } from "@/constants/assetsConst";
 import { useAppConfig } from "@/core/appConfig";
@@ -104,7 +104,8 @@ function ScheduleCloseRow() {
 
 /** 设置标签：原侧边栏里的入口都收在这里 */
 export default function SettingsHome() {
-    const { t, getSupportedLanguages, getLanguage, setLanguage } = useI18N();
+    const { t, getLanguage } = useI18N();
+    const pickLanguage = useLanguagePicker();
     const navigate = useNavigate();
     const railWidth = useTabletPaneWidth();
     const focused = useIsFocused();
@@ -162,20 +163,7 @@ export default function SettingsHome() {
                     title={t("sidebar.languageSettings")}
                     value={getLanguage().name}
                     accessory="chevron"
-                    onPress={() => {
-                        showDialog("RadioDialog", {
-                            content: getSupportedLanguages().map(item => ({
-                                title: item.name,
-                                value: item.locale,
-                                label: item.name,
-                            })),
-                            title: t("sidebar.languageSettings"),
-                            onOk(value) {
-                                setLanguage(value as string);
-                            },
-                            defaultSelected: getLanguage().locale,
-                        });
-                    }}
+                    onPress={pickLanguage}
                 />
             </GroupedSection>
 

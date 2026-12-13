@@ -27,6 +27,10 @@ class MusicHistory implements IMusicHistory, IInjectable {
         this.configService = configService;
     }
 
+    subscribeHistory(callback: () => void) {
+        return getDefaultStore().sub(musicHistoryAtom, callback);
+    }
+
     get history() {
         return getDefaultStore().get(musicHistoryAtom);
     }

@@ -35,4 +35,18 @@ describe("playback failure ownership", () => {
         expect(recovery.dismiss(recovery.state.getValue()!.id)).toBe(true);
         expect(recovery.dismiss(id)).toBe(false);
     });
+    it("only hides the active failure while its plugin is being checked", () => {
+        const recovery = createPlaybackRecovery();
+        const request = recovery.begin();
+        recovery.report(request, song, failure);
+        const id = recovery.state.getValue()!.id;
+        recovery.inspect(id, true);
+        expect(recovery.state.getValue()?.inspecting).toBe(true);
+        recovery.inspect(id, false);
+        expect(recovery.state.getValue()?.inspecting).toBe(false);
+        recovery.report(request, { ...song, id: "new" }, failure);
+        recovery.inspect(id, true);
+        expect(recovery.state.getValue()?.inspecting).toBeUndefined();
+        expect(recovery.dismiss(id)).toBe(false);
+    });
 });

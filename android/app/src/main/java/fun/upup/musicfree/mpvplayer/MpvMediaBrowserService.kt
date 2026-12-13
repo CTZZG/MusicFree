@@ -147,6 +147,12 @@ class MpvMediaBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
+    fun refreshLibrary(parentId: String) {
+        if (LIBRARY_LISTS.any { it.first == parentId }) {
+            notifyChildrenChanged(parentId)
+        }
+    }
+
     fun onQueueUpdated() {
         try {
             publishSessionTokenIfAvailable()

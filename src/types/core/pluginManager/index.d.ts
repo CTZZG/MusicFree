@@ -10,6 +10,7 @@ export type IPluginCapability =
  */
 export interface IInstallPluginConfig {
     notCheckVersion?: boolean;
+    timeout?: number;
     expectedPluginName?: string;
     approvedCapabilities?: IPluginCapability[];
 }

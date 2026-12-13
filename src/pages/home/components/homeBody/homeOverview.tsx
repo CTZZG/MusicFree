@@ -7,7 +7,7 @@ import { showPanel } from "@/components/panels/usePanel";
 import { ImgAsset } from "@/constants/assetsConst";
 import Config, { useAppConfig } from "@/core/appConfig";
 import { useI18N } from "@/core/i18n";
-import type { Plugin } from "@/core/pluginManager";
+import PluginManager, { type Plugin, usePluginRuntimeRevision } from "@/core/pluginManager";
 import { ROUTE_PATH, useNavigate } from "@/core/router";
 import TrackPlayer, { useMusicState, useProgress } from "@/core/trackPlayer";
 import useColors from "@/hooks/useColors";
@@ -212,25 +212,7 @@ function ContinueListening(props: {
     const resolvedArtwork = useResolvedMusicArtwork(featuredMusic);
 
     if (!featuredMusic) {
-        return (
-            <View
-                style={[
-                    styles.card,
-                    styles.emptyCard,
-                    { backgroundColor: colors.card },
-                ]}>
-                <EmptyAction
-                    icon="inbox-arrow-down"
-                    title={t("home.importPlaylist.a11y")}
-                    onPress={() => showPanel("ImportMusicSheet")}
-                />
-                <EmptyAction
-                    icon="folder-music-outline"
-                    title={t("home.scanLocal")}
-                    onPress={() => navigate(ROUTE_PATH.LOCAL)}
-                />
-            </View>
-        );
+        return <FirstListen />;
     }
 
     const isCurrent =
@@ -333,6 +315,27 @@ function ContinueListening(props: {
     );
 }
 
+function FirstListen() {
+    const { t } = useI18N();
+    const colors = useColors();
+    const navigate = useNavigate();
+    usePluginRuntimeRevision();
+    const canImport = PluginManager.getPluginsWithAbility("importMusicSheet").length > 0;
+    return (
+        <View style={[styles.card, styles.emptyCard, { backgroundColor: colors.card }]}>
+            <ThemeText fontWeight="bold" accessibilityRole="header">{t("home.firstListen")}</ThemeText>
+            <EmptyAction icon="folder-music-outline" title={t("home.scanLocal")}
+                onPress={() => navigate(ROUTE_PATH.LOCAL)} />
+            <EmptyAction icon="inbox-arrow-down" title={t("backupAndResume.importOriginal")}
+                onPress={() => navigate(ROUTE_PATH.SETTING, { type: "backup", initialOriginalImport: true })} />
+            <EmptyAction icon="plus" title={t("home.addSource")}
+                onPress={() => navigate(ROUTE_PATH.SETTING, { type: "plugin" })} />
+            {canImport ? <EmptyAction icon="folder-plus" title={t("home.importLink")}
+                onPress={() => showPanel("ImportMusicSheet")} /> : null}
+        </View>
+    );
+}
+
 function EmptyAction(props: {
     icon: IIconName;
     title: string;
@@ -342,6 +345,7 @@ function EmptyAction(props: {
     return (
         <Pressable
             accessibilityRole="button"
+            accessibilityLabel={props.title}
             onPress={props.onPress}
             style={({ pressed }) => [
                 styles.emptyAction,
@@ -350,7 +354,7 @@ function EmptyAction(props: {
             ]}>
             <Icon name={props.icon} size={20} color={colors.primary} />
             <ThemeText
-                numberOfLines={1}
+                style={styles.actionLabel}
                 fontSize="subTitle"
                 fontWeight="semibold"
                 fontColor="primary">
@@ -728,13 +732,14 @@ const styles = StyleSheet.create({
         borderRadius: 16,
     },
     emptyCard: {
-        flexDirection: "row",
+        flexDirection: "column",
         gap: 10,
         padding: 12,
     },
+    actionLabel: { flex: 1 },
     emptyAction: {
-        flex: 1,
-        height: 44,
+        minHeight: 48,
+        paddingVertical: 9,
         borderRadius: 12,
         flexDirection: "row",
         alignItems: "center",
@@ -778,9 +783,9 @@ const styles = StyleSheet.create({
         fontVariant: ["tabular-nums"],
     },
     playButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
+        width: 48,
+        height: 48,
+        borderRadius: 24,
         alignItems: "center",
         justifyContent: "center",
     },
@@ -815,7 +820,8 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        height: 36,
+        minHeight: 48,
+        paddingVertical: 6,
         paddingHorizontal: 12,
         borderRadius: 18,
     },

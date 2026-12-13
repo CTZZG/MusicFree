@@ -249,3 +249,30 @@ it("does not sync from mpv after a late confirmation that owns no transition", a
     expect(await player.confirmMpvManualSkip(songB, "manual-next", null)).toBe(false);
     expect(trackPlayer.currentMusic).toBeNull();
 });
+
+it("retires the desktop snapshot on explicit queue clear, not when an ordinary stop occurs", async () => {
+    await mockBackend.stop();
+    expect(mockBackend.clearWidgetSnapshot).not.toHaveBeenCalled();
+    await trackPlayer.clearPlayList();
+    expect(mockBackend.clearWidgetSnapshot).toHaveBeenCalledTimes(1);
+});
+
+it("does not retire a replacement queue while an old backend reset completes", async () => {
+    let release!: () => void;
+    mockBackend.reset.mockImplementationOnce(() => new Promise<void>(resolve => {
+        release = resolve;
+    }));
+    const clearing = trackPlayer.clearPlayList();
+    player.setPlayList([songB], false);
+    player.setCurrentMusic(songB);
+    release();
+    await clearing;
+    expect(mockBackend.clearWidgetSnapshot).not.toHaveBeenCalled();
+});
+
+it("retires the widget after removing the last song", async () => {
+    player.setPlayList([songA], false);
+    player.setCurrentMusic(songA);
+    await trackPlayer.remove(songA);
+    expect(mockBackend.clearWidgetSnapshot).toHaveBeenCalledTimes(1);
+});

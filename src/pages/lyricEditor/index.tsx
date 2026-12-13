@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { nanoid } from "nanoid";
 
@@ -12,10 +12,7 @@ import VerticalSafeAreaView from "@/components/base/verticalSafeAreaView";
 import globalStyle from "@/constants/globalStyle";
 import { fontSizeConst } from "@/constants/uiConst";
 import { useI18N } from "@/core/i18n";
-import lyricManager, {
-    getCurrentPositionMsShared,
-    readLocalLyricRawText,
-} from "@/core/lyricManager";
+import lyricManager, { getCurrentPositionMsShared, readLocalLyricRawText } from "@/core/lyricManager";
 import { useParams } from "@/core/router";
 import TrackPlayer, { useCurrentMusic, useMusicState } from "@/core/trackPlayer";
 import useColors from "@/hooks/useColors";
@@ -32,6 +29,7 @@ import {
     parseLyricForEditing,
     removeLyricLine,
     serializeLyricForEditing,
+    sortLyricLinesByTime,
     updateLyricLineText,
     updateLyricLineTime,
 } from "./lyricEditorPolicy";
@@ -44,13 +42,20 @@ export default function LyricEditor() {
     return <LyricDraft key={JSON.stringify([musicItem.platform, musicItem.id])} musicItem={musicItem} />;
 }
 
-function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
+function LyricDraft({ musicItem }: {musicItem: IMusic.IMusicItem}) {
     const { t } = useI18N();
     const colors = useColors();
 
-    const [document, setDocument] = useState<Pick<ReturnType<typeof parseLyricForEditing>, "meta" | "source">>({ meta: {} });
+    const [document, setDocument] = useState<
+        Pick<ReturnType<typeof parseLyricForEditing>, "meta" | "source">
+    >({ meta: {} });
     const [lines, setLines] = useState<IEditableLyricLine[]>([]);
-    const [loaded, setLoaded] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [editingTime, setEditingTime] = useState<{id: string; value: string} | null>(null);
+    const { width, fontScale } = useWindowDimensions();
+    const stacked = width < 460 || fontScale > 1.3;
+    const rowHeight = stacked ? Math.max(112, 64 + 32 * fontScale) : Math.max(56, ROW_HEIGHT);
     const [baseline, setBaseline] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const inFlight = useRef(false);
@@ -58,9 +63,7 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
 
     const currentMusic = useCurrentMusic();
     const musicState = useMusicState();
-    const isActiveTrack = !!(
-        currentMusic && isSameMediaItem(currentMusic, musicItem)
-    );
+    const isActiveTrack = !!(currentMusic && isSameMediaItem(currentMusic, musicItem));
     const isPlaying = isActiveTrack && !musicIsPaused(musicState);
 
     useEffect(() => {
@@ -74,23 +77,20 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
                 setBaseline(serializeLyricForEditing(parsed));
                 setDocument({ meta: parsed.meta, source: parsed.source });
                 setLines(parsed.lines);
-                setLoaded(true);
             })
             .catch(() => {
                 if (!cancelled) {
-                    Toast.warn(t("lyricEditor.loadFailed"));
-                    setLoaded(true);
+                    setFailed(true);
                 }
             });
         return () => {
             cancelled = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [attempt]);
 
     const clampActiveIndex = useCallback(
-        (index: number, length: number) =>
-            length === 0 ? 0 : Math.min(Math.max(index, 0), length - 1),
+        (index: number, length: number) => (length === 0 ? 0 : Math.min(Math.max(index, 0), length - 1)),
         [],
     );
 
@@ -113,11 +113,7 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
             }
             const index = clampActiveIndex(activeIndex, prev.length);
             const positionMs = getCurrentPositionMsShared().value;
-            const next = updateLyricLineTime(
-                prev,
-                prev[index].id,
-                positionMs,
-            );
+            const next = updateLyricLineTime(prev, prev[index].id, positionMs);
             setActiveIndex(clampActiveIndex(index + 1, next.length));
             return next;
         });
@@ -125,7 +121,7 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
 
     const handleAddLine = useCallback(() => {
         setLines(prev => {
-            const lastMs = prev.length ? (prev[prev.length - 1].timeMs ?? 0) : 0;
+            const lastMs = prev.length ? prev[prev.length - 1].timeMs ?? 0 : 0;
             const next = insertLyricLine(prev, prev.length, {
                 id: nanoid(),
                 timeMs: prev.length ? lastMs + 1000 : 0,
@@ -154,10 +150,9 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
     const handleCommitTime = useCallback(
         (id: string, text: string) => {
             const parsedMs = parseEditableLyricTime(text);
+            setEditingTime(null);
             if (parsedMs === null) {
                 Toast.warn(t("lyricEditor.timeInputInvalid"));
-                // 触发一次状态刷新以强制受控 key 重新挂载、还原为上次的合法值
-                setLines(prev => prev.slice());
                 return;
             }
             setLines(prev => updateLyricLineTime(prev, id, parsedMs));
@@ -173,50 +168,76 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
         setLines(next);
     }, []);
 
-    const serialized = useMemo(() => serializeLyricForEditing({ ...document, lines }), [document, lines]);
-    const dirty = baseline !== null && serialized !== baseline;
+    const loaded = baseline !== null;
+    const fullyTimed = lines.length > 0 && lines.every(line => line.timeMs !== null);
+    const manualMs = editingTime ? parseEditableLyricTime(editingTime.value) : null;
+    const invalidTime = !!editingTime && manualMs === null;
+    const pendingLines = useMemo(
+        () =>
+            editingTime && manualMs !== null ? updateLyricLineTime(lines, editingTime.id, manualMs) : lines,
+        [editingTime, lines, manualMs],
+    );
+    const serialized = useMemo(
+        () => serializeLyricForEditing({ ...document, lines: pendingLines }),
+        [document, pendingLines],
+    );
+    const dirty = loaded && (invalidTime || serialized !== baseline);
     const navigation = useNavigation();
     usePreventRemove(dirty || saving, ({ data }) => {
         if (inFlight.current) return;
         Alert.alert(t("lyricEditor.discard"), undefined, [
             { text: t("common.cancel"), style: "cancel" },
-            { text: t("lyricEditor.discardAction"), style: "destructive", onPress: () => navigation.dispatch(data.action) },
+            {
+                text: t("lyricEditor.discardAction"),
+                style: "destructive",
+                onPress: () => navigation.dispatch(data.action),
+            },
         ]);
     });
     const handleSave = useCallback(async () => {
-        if (!dirty || inFlight.current) return;
+        if (!dirty || invalidTime || inFlight.current) return;
         inFlight.current = true;
         setSaving(true);
         try {
             await lyricManager.uploadLocalLyric(musicItem, serialized, "raw");
+            const sorted = sortLyricLinesByTime(pendingLines);
+            setLines(sorted);
+            setActiveIndex(
+                Math.max(
+                    0,
+                    sorted.findIndex(line => line.id === pendingLines[activeIndex]?.id),
+                ),
+            );
+            setEditingTime(null);
             setBaseline(serialized);
             Toast.success(t("toast.saveSuccess"));
-        } catch (e: any) {
-            Toast.warn(e?.message ?? t("lastfm.saveFailed"));
+        } catch {
+            Toast.warn(t("lyricEditor.saveFailed"));
         } finally {
             inFlight.current = false;
             setSaving(false);
         }
-    }, [dirty, serialized, musicItem, t]);
+    }, [dirty, invalidTime, serialized, pendingLines, activeIndex, musicItem, t]);
 
-    const keyExtractor = useCallback(
-        (item: IEditableLyricLine) => item.id,
-        [],
-    );
+    const keyExtractor = useCallback((item: IEditableLyricLine) => item.id, []);
     const getItemAccessibilityLabel = useCallback(
         (item: IEditableLyricLine, index: number) =>
             t("lyricEditor.progress.a11y", {
                 current: index + 1,
                 total: lines.length,
-            }) +
-            (item.text ? `, ${item.text}` : ""),
+            }) + (item.text ? `, ${item.text}` : ""),
         [lines.length, t],
     );
 
     const renderItem = useCallback(
-        ({ item, index }: { item: IEditableLyricLine; index: number }) => (
+        ({ item, index }: {item: IEditableLyricLine; index: number}) => (
             <LyricEditorRow
                 line={item}
+                stacked={stacked}
+                height={rowHeight}
+                disabled={saving}
+                timeDraft={editingTime?.id === item.id ? editingTime.value : undefined}
+                onEditTime={value => setEditingTime({ id: item.id, value })}
                 index={index}
                 active={index === activeIndex}
                 onFocus={() => setActiveIndex(index)}
@@ -226,7 +247,17 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
                 onDelete={handleDeleteLine}
             />
         ),
-        [activeIndex, handleChangeText, handleCommitTime, handleDeleteLine, handleNudge],
+        [
+            activeIndex,
+            stacked,
+            rowHeight,
+            saving,
+            editingTime,
+            handleChangeText,
+            handleCommitTime,
+            handleDeleteLine,
+            handleNudge,
+        ],
     );
 
     const progressText = useMemo(
@@ -247,65 +278,84 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
                     {
                         icon: "save-outline",
                         accessibilityLabel: t("common.save"),
-                        disabled: !dirty || saving,
+                        disabled: !dirty || invalidTime || saving,
                         onPress: handleSave,
                     },
                 ]}>
                 {t("lyricEditor.title")}
             </AppBar>
-            <View style={styles.toolbar}>
-                <IconButton
-                    name={isPlaying ? "pause" : "play"}
-                    sizeType="normal"
-                    onPress={handleTogglePlay}
-                    accessibilityLabel={
-                        isActiveTrack
-                            ? isPlaying
-                                ? t("musicDetail.playControl.pause.a11y")
-                                : t("common.play")
-                            : t("lyricEditor.play.a11y")
-                    }
-                />
-                <IconButton
-                    name="crosshair"
-                    sizeType="normal"
-                    color={
-                        isActiveTrack && lines.length
-                            ? colors.primary
-                            : colors.textSecondary
-                    }
-                    onPress={isActiveTrack && lines.length ? handleStamp : undefined}
-                    accessibilityLabel={
-                        isActiveTrack
-                            ? t("lyricEditor.stamp.a11y")
-                            : t("lyricEditor.stamp.disabledHint.a11y")
-                    }
-                />
-                <ThemeText fontColor="textSecondary" fontSize="description">
-                    {progressText}
-                </ThemeText>
-                <View style={globalStyle.fwflex1} />
-                <IconButton
-                    name="plus"
-                    sizeType="normal"
-                    onPress={handleAddLine}
-                    accessibilityLabel={t("lyricEditor.addLine")}
-                />
-            </View>
-            {!loaded ? (
-                <View style={globalStyle.fwflex1} />
-            ) : lines.length ? (
-                <SortableFlashList
-                    data={lines}
-                    estimatedItemSize={ROW_HEIGHT}
-                    activeBackgroundColor={colors.placeholder}
-                    keyExtractor={keyExtractor}
-                    getItemAccessibilityLabel={getItemAccessibilityLabel}
-                    renderItem={renderItem}
-                    onSortEnd={handleSortEnd}
-                />
+            {loaded ? (
+                <>
+                    <View style={styles.toolbar} pointerEvents={saving ? "none" : "auto"}>
+                        <IconButton
+                            name={isPlaying ? "pause" : "play"}
+                            sizeType="normal"
+                            onPress={handleTogglePlay}
+                            accessibilityLabel={
+                                isActiveTrack
+                                    ? isPlaying
+                                        ? t("musicDetail.playControl.pause.a11y")
+                                        : t("common.play")
+                                    : t("lyricEditor.play.a11y")
+                            }
+                        />
+                        <IconButton
+                            name="crosshair"
+                            sizeType="normal"
+                            color={isActiveTrack && lines.length ? colors.primary : colors.textSecondary}
+                            onPress={isActiveTrack && lines.length ? handleStamp : undefined}
+                            accessibilityLabel={
+                                isActiveTrack
+                                    ? t("lyricEditor.stamp.a11y")
+                                    : t("lyricEditor.stamp.disabledHint.a11y")
+                            }
+                        />
+                        <ThemeText fontColor="textSecondary" fontSize="description">
+                            {progressText}
+                        </ThemeText>
+                        <View style={globalStyle.fwflex1} />
+                        <IconButton
+                            name="plus"
+                            sizeType="normal"
+                            onPress={handleAddLine}
+                            accessibilityLabel={t("lyricEditor.addLine")}
+                        />
+                    </View>
+                    {fullyTimed && (
+                        <ThemeText style={styles.hint} fontColor="textSecondary" fontSize="description">
+                            {t("lyricEditor.timeOrder")}
+                        </ThemeText>
+                    )}
+                    {lines.length ? (
+                        <SortableFlashList
+                            data={lines}
+                            estimatedItemSize={rowHeight}
+                            activeBackgroundColor={colors.placeholder}
+                            keyExtractor={keyExtractor}
+                            getItemAccessibilityLabel={getItemAccessibilityLabel}
+                            renderItem={renderItem}
+                            onSortEnd={fullyTimed || saving ? undefined : handleSortEnd}
+                        />
+                    ) : (
+                        <Empty content={t("lyricEditor.emptyHint")} />
+                    )}
+                </>
+            ) : failed ? (
+                <View style={styles.retry}>
+                    <ThemeText>{t("lyricEditor.readError")}</ThemeText>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("common.retry")}
+                        style={styles.retryButton}
+                        onPress={() => {
+                            setFailed(false);
+                            setAttempt(n => n + 1);
+                        }}>
+                        <ThemeText fontColor="primary">{t("common.retry")}</ThemeText>
+                    </Pressable>
+                </View>
             ) : (
-                <Empty content={t("lyricEditor.emptyHint")} />
+                <View style={globalStyle.fwflex1} />
             )}
         </VerticalSafeAreaView>
     );
@@ -313,6 +363,11 @@ function LyricDraft({ musicItem }: { musicItem: IMusic.IMusicItem }) {
 
 interface ILyricEditorRowProps {
     line: IEditableLyricLine;
+    height: number;
+    stacked: boolean;
+    disabled: boolean;
+    timeDraft?: string;
+    onEditTime: (value: string) => void;
     index: number;
     active: boolean;
     onFocus: () => void;
@@ -323,8 +378,7 @@ interface ILyricEditorRowProps {
 }
 
 function LyricEditorRow(props: ILyricEditorRowProps) {
-    const { line, index, active, onFocus, onChangeText, onCommitTime, onNudge, onDelete } =
-        props;
+    const { line, index, active, onFocus, onChangeText, onCommitTime, onNudge, onDelete } = props;
     const { t } = useI18N();
     const colors = useColors();
     const formattedTime = line.timeMs === null ? "" : formatEditableLyricTime(line.timeMs);
@@ -333,65 +387,74 @@ function LyricEditorRow(props: ILyricEditorRowProps) {
         <View
             style={[
                 styles.row,
+                { height: props.height },
+                props.stacked && styles.stacked,
                 active ? { backgroundColor: colors.listActive } : null,
             ]}>
             <View style={[styles.timeChip, { backgroundColor: colors.placeholder }]}>
                 <IconButton
                     name="minus"
                     sizeType="small"
-                    onPress={() => onNudge(line.id, -NUDGE_MS)}
-                    accessibilityLabel={`-${NUDGE_MS}ms`}
+                    onPress={props.disabled ? undefined : () => onNudge(line.id, -NUDGE_MS)}
+                    accessibilityLabel={t("lyricEditor.earlier", { index: index + 1 })}
                 />
                 <TextInput
-                    key={`${line.id}-${line.timeMs}`}
                     placeholder="--:--"
-                    defaultValue={formattedTime}
+                    value={props.timeDraft ?? formattedTime}
+                    editable={!props.disabled}
+                    onChangeText={props.onEditTime}
                     style={[styles.timeInput, { color: colors.text }]}
                     accessibilityLabel={t("lyricEditor.editTime.a11y", {
                         time: formattedTime,
                     })}
                     onFocus={onFocus}
-                    onEndEditing={event =>
-                        onCommitTime(line.id, event.nativeEvent.text)
-                    }
+                    onEndEditing={event => {
+                        if (props.timeDraft !== undefined) onCommitTime(line.id, event.nativeEvent.text);
+                    }}
                 />
                 <IconButton
                     name="plus"
                     sizeType="small"
-                    onPress={() => onNudge(line.id, NUDGE_MS)}
-                    accessibilityLabel={`+${NUDGE_MS}ms`}
+                    onPress={props.disabled ? undefined : () => onNudge(line.id, NUDGE_MS)}
+                    accessibilityLabel={t("lyricEditor.later", { index: index + 1 })}
                 />
             </View>
-            <TextInput
-                value={line.text}
-                style={[
-                    styles.textInput,
-                    { color: colors.text, backgroundColor: colors.placeholder },
-                ]}
-                placeholder={t("lyricEditor.textInputPlaceholder")}
-                placeholderTextColor={colors.textSecondary}
-                accessibilityLabel={t("lyricEditor.textInput.a11y", {
-                    index: index + 1,
-                })}
-                onFocus={onFocus}
-                onChangeText={text => onChangeText(line.id, text)}
-            />
-            <IconButton
-                name="trash-outline"
-                sizeType="normal"
-                onPress={() => onDelete(line.id)}
-                accessibilityLabel={t("lyricEditor.deleteLine.a11y", {
-                    text: line.text || formattedTime,
-                })}
-            />
+            <View style={styles.verse}>
+                <TextInput
+                    value={line.text}
+                    editable={!props.disabled}
+                    style={[styles.textInput, { color: colors.text, backgroundColor: colors.placeholder }]}
+                    placeholder={t("lyricEditor.textInputPlaceholder")}
+                    placeholderTextColor={colors.textSecondary}
+                    accessibilityLabel={t("lyricEditor.textInput.a11y", {
+                        index: index + 1,
+                    })}
+                    onFocus={onFocus}
+                    onChangeText={text => onChangeText(line.id, text)}
+                />
+                <IconButton
+                    name="trash-outline"
+                    sizeType="normal"
+                    onPress={props.disabled ? undefined : () => onDelete(line.id)}
+                    accessibilityLabel={t("lyricEditor.deleteLine.a11y", {
+                        text: line.text || formattedTime,
+                    })}
+                />
+            </View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
+    retry: { flex: 1, justifyContent: "center", alignItems: "center", padding: 16 },
+    retryButton: { minHeight: 48, padding: 12 },
+    hint: { paddingHorizontal: 12, paddingBottom: 4 },
+    stacked: { flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 2 },
+    verse: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
     toolbar: {
         width: "100%",
-        height: rpx(96),
+        minHeight: 48,
+        flexWrap: "wrap",
         paddingHorizontal: rpx(24),
         flexDirection: "row",
         alignItems: "center",
@@ -399,7 +462,7 @@ const styles = StyleSheet.create({
     },
     row: {
         width: "100%",
-        height: ROW_HEIGHT,
+
         paddingLeft: rpx(16),
         // SortableFlashList 的拖拽手柄绝对定位在每一行的最右侧（约 right: 12rpx
         // 宽 74rpx），行内容如果铺到底会被手柄盖住——删除按钮之前就是被这样叠住
@@ -416,14 +479,16 @@ const styles = StyleSheet.create({
         paddingHorizontal: rpx(4),
     },
     timeInput: {
-        width: rpx(112),
+        minWidth: 96,
+        flexShrink: 1,
+        minHeight: 48,
         textAlign: "center",
         fontVariant: ["tabular-nums"],
         fontSize: fontSizeConst.description,
     },
     textInput: {
         flex: 1,
-        height: rpx(76),
+        minHeight: 48,
         borderRadius: rpx(16),
         paddingHorizontal: rpx(20),
     },

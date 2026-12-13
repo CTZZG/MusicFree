@@ -516,6 +516,8 @@ const styles = StyleSheet.create({
         marginBottom: 10,
     },
     sectionTitle: {
+        flexShrink: 1,
+        marginRight: 8,
         fontSize: 20,
         lineHeight: 25,
     },

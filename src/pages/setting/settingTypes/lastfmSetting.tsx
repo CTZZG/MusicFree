@@ -9,6 +9,7 @@ import Config, { useAppConfig } from "@/core/appConfig";
 import { useI18N } from "@/core/i18n";
 import LastfmScrobbler, { type LastfmStatus } from "@/core/lastfm";
 import { errorLog } from "@/utils/log";
+import { useLastfmAuthorization } from "../lastfmAuthorization";
 import Toast from "@/utils/toast";
 
 export default function LastfmSetting() {
@@ -22,12 +23,8 @@ export default function LastfmSetting() {
         username: null,
         pendingCount: 0,
     });
-    /**
-     * 浏览器授权拿到的一次性 token。Last.fm 的移动端授权没有自动回跳，只能
-     * 「去浏览器点同意 → 回来点完成」两段式，中间这个 token 必须留在内存里。
-     */
-    const [pendingToken, setPendingToken] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
+    const auth = useLastfmAuthorization();
+    const { busy, setBusy } = auth;
 
     const refreshStatus = useCallback(async () => {
         try {
@@ -39,7 +36,7 @@ export default function LastfmSetting() {
 
     useEffect(() => {
         refreshStatus();
-    }, [refreshStatus, apiKey, enabled]);
+    }, [refreshStatus, apiKey, enabled, busy]);
 
     const onConfigureCredentials = () => {
         showPanel("SetUserVariables", {
@@ -71,6 +68,7 @@ export default function LastfmSetting() {
                     return;
                 }
                 try {
+                    if (nextKey !== apiKey || nextSecret) auth.clear();
                     Config.setConfig("lastfm.apiKey", nextKey);
                     // secret 留空 = 保持已存的那份不动，和 WebDAV 密码同样的约定，
                     // 免得用户只想改 key 却被迫把 secret 重新抄一遍。
@@ -90,9 +88,9 @@ export default function LastfmSetting() {
     const onBeginAuthorize = async () => {
         setBusy(true);
         try {
-            const token = await LastfmScrobbler.beginAuthorization();
-            setPendingToken(token);
-            Toast.success(t("lastfm.authorizeOpened"));
+            if (await auth.begin(() => LastfmScrobbler.beginAuthorization())) {
+                Toast.success(t("lastfm.authorizeOpened"));
+            }
         } catch (e: any) {
             Toast.warn(e?.message ?? t("lastfm.authorizeFailed"));
         } finally {
@@ -101,6 +99,7 @@ export default function LastfmSetting() {
     };
 
     const onCompleteAuthorize = async () => {
+        const pendingToken = auth.take();
         if (!pendingToken) {
             return;
         }
@@ -108,7 +107,7 @@ export default function LastfmSetting() {
         try {
             const username =
                 await LastfmScrobbler.completeAuthorization(pendingToken);
-            setPendingToken(null);
+            auth.clear();
             await refreshStatus();
             Toast.success(
                 t("lastfm.authorizeSuccess", { username: username || "" }),
@@ -126,7 +125,7 @@ export default function LastfmSetting() {
             content: t("lastfm.signOutConfirm"),
             async onOk() {
                 await LastfmScrobbler.signOut();
-                setPendingToken(null);
+                auth.clear();
                 await refreshStatus();
                 Toast.success(t("lastfm.signOutDone"));
             },
@@ -189,12 +188,12 @@ export default function LastfmSetting() {
                     onPress={busy ? undefined : onBeginAuthorize}>
                     <ListItem.Content
                         title={t("lastfm.authorizeStep1")}
-                        description={t("lastfm.authorizeStep1Desc")}
+                        description={t(auth.expired ? "lastfm.authorizeExpired" : "lastfm.authorizeStep1Desc")}
                     />
                 </ListItem>
             ) : null}
 
-            {pendingToken ? (
+            {auth.pending ? (
                 <ListItem
                     withHorizontalPadding
                     onPress={busy ? undefined : onCompleteAuthorize}>
@@ -202,6 +201,12 @@ export default function LastfmSetting() {
                         title={t("lastfm.authorizeStep2")}
                         description={t("lastfm.authorizeStep2Desc")}
                     />
+                </ListItem>
+            ) : null}
+
+            {auth.pending ? (
+                <ListItem withHorizontalPadding onPress={busy ? undefined : auth.clear}>
+                    <ListItem.Content title={t("common.cancel")} />
                 </ListItem>
             ) : null}
 

@@ -1,11 +1,12 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import rpx from "@/utils/rpx";
 import ThemeText from "@/components/base/themeText";
 import { useI18N } from "@/core/i18n";
 
 interface IProps {
     notSupportType?: string;
+    onManage?: () => void;
 }
 
 export default function NoPlugin(props: IProps) {
@@ -24,6 +25,11 @@ export default function NoPlugin(props: IProps) {
                 fontColor="textSecondary">
                 {t("noPlugin.description")}
             </ThemeText>
+            {props.onManage ? (
+                <Pressable accessibilityRole="button" onPress={props.onManage} style={style.action}>
+                    <ThemeText fontColor="primary" fontWeight="semibold">{t("home.addSource")}</ThemeText>
+                </Pressable>
+            ) : null}
         </View>
     );
 }
@@ -38,6 +44,7 @@ const style = StyleSheet.create({
         // 字体放大、文字折行时不贴着屏幕边
         paddingHorizontal: 16,
     },
+    action: { minHeight: 48, justifyContent: "center", padding: 8 },
     text: {
         textAlign: "center",
     },

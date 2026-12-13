@@ -50,6 +50,15 @@ class PlaybackWidgetTest {
                 assertEquals("B", view.findViewById<TextView>(R.id.widget_title).text.toString())
                 assertEquals("Artist B", view.findViewById<TextView>(R.id.widget_artist).text.toString())
                 assertEquals(context.getString(R.string.widget_play), view.findViewById<ImageView>(R.id.widget_toggle).contentDescription)
+                // Ordinary process loss restored B above. An explicit clear must
+                // survive the same cold read, and a later track must still work.
+                PlaybackWidget.clearSnapshot(context)
+                PlaybackWidget.buildViews(context, null).reapply(context, view)
+                assertEquals(context.getString(R.string.app_name), view.findViewById<TextView>(R.id.widget_title).text.toString())
+                assertEquals("", view.findViewById<TextView>(R.id.widget_artist).text.toString())
+                assertFalse(prefs.contains("title"))
+                PlaybackWidget.buildViews(context, WidgetTrack("C", "", true, null)).reapply(context, view)
+                assertEquals("C", view.findViewById<TextView>(R.id.widget_title).text.toString())
                 for (id in intArrayOf(R.id.widget_root, R.id.widget_toggle, R.id.widget_next, R.id.widget_previous)) {
                     assertTrue(view.findViewById<android.view.View>(id).hasOnClickListeners())
                 }

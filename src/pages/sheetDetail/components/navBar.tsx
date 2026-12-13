@@ -138,8 +138,7 @@ export default function () {
                         icon: "magnifying-glass",
                         onPress() {
                             navigation.navigate(ROUTE_PATH.SEARCH_MUSIC_LIST, {
-                                musicList: musicSheet?.musicList,
-                                musicSheet: musicSheet,
+                                sheetId: id,
                             });
                         },
                     },

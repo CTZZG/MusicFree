@@ -88,12 +88,14 @@ export function openEqualizerSettings(t: Translate) {
         content: <EqualizerEditor initial={initial} onChange={value => {
             draft = value;
         }}/>,
+        waitForOk: true,
         onOk: async () => {
             try {
                 await trackPlayer.setEqualizer(draft);
                 Config.setConfig("basic.equalizer", draft);
             } catch {
                 Toast.warn(t("equalizer.unavailable"));
+                return false;
             }
         },
     });
