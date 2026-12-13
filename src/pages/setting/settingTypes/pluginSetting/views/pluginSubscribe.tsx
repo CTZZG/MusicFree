@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import rpx from "@/utils/rpx";
 import Config, { useAppConfig } from "@/core/appConfig";
 import { FlatList } from "react-native-gesture-handler";
-import Empty from "@/components/base/empty";
+import { Button } from "@/components/base/button";
+import ThemeText from "@/components/base/themeText";
 import ListItem from "@/components/base/listItem";
 import Toast from "@/utils/toast";
 import Clipboard from "@react-native-clipboard/clipboard";
@@ -94,6 +95,10 @@ export default function PluginSubscribe() {
         }
     };
 
+    const addSubscription = () => {
+        showDialog("SubscribePluginDialog", { onSubmit });
+    };
+
     function getSubscribeKindLabel(kind: PluginSubscriptionUrlKind) {
         if (kind === "single-plugin") {
             return t("pluginSetting.subscription.urlType.singlePlugin");
@@ -135,7 +140,22 @@ export default function PluginSubscribe() {
                 ) : (
                     <FlatList
                         style={style.listWrapper}
-                        ListEmptyComponent={<Empty content={t("pluginSetting.subscription.emptyHint")} />}
+                        ListEmptyComponent={
+                            <View style={style.empty}>
+                                <ThemeText fontSize="title" fontWeight="semibold" style={style.center}>
+                                    {t("pluginSetting.subscription.emptyTitle")}
+                                </ThemeText>
+                                <ThemeText fontColor="textSecondary" style={style.center}>
+                                    {t("pluginSetting.subscription.emptyHint")}
+                                </ThemeText>
+                                <Button
+                                    type="primary"
+                                    text={t("common.add")}
+                                    style={style.add}
+                                    onPress={addSubscription}
+                                />
+                            </View>
+                        }
                         data={subscribes}
                         renderItem={({ item, index }) => {
                             const urlKind = getPluginSubscriptionUrlKind(
@@ -181,6 +201,7 @@ export default function PluginSubscribe() {
                                     ) : (
                                         <ListItem.ListItemIcon
                                             icon="arrow-path"
+                                            accessibilityLabel={t("pluginSetting.fabOptions.updateSubscription")}
                                             position="right"
                                             onPress={() => {
                                                 void onUpdateSubscribe(item);
@@ -189,6 +210,7 @@ export default function PluginSubscribe() {
                                     )}
                                     <ListItem.ListItemIcon
                                         icon="share"
+                                        accessibilityLabel={t("pluginSetting.subscription.copyUrl")}
                                         position="right"
                                         onPress={() => {
                                             Clipboard.setString(item.url);
@@ -206,30 +228,38 @@ export default function PluginSubscribe() {
                     />
                 )}
             </HorizontalSafeAreaView>
-            <Fab
-                icon="plus"
-                accessibilityLabel={t("common.add")}
-                onPress={() => {
-                    showDialog("SubscribePluginDialog", {
-                        onSubmit,
-                    });
-                }}
-            />
+            {subscribes.length > 0 ? (
+                <Fab
+                    icon="plus"
+                    accessibilityLabel={t("common.add")}
+                    onPress={addSubscription}
+                />
+            ) : null}
         </>
     );
 }
 
 const style = StyleSheet.create({
-    wrapper: {
-        width: rpx(750),
-        flex: 1,
-    },
     listWrapper: {
         marginTop: rpx(24),
     },
-    fab: {
-        position: "absolute",
-        right: rpx(36),
-        bottom: rpx(36),
+    empty: {
+        alignSelf: "center",
+        alignItems: "center",
+        width: "100%",
+        maxWidth: 440,
+        paddingHorizontal: 24,
+        paddingVertical: 32,
+        gap: 12,
+    },
+    center: {
+        textAlign: "center",
+    },
+    add: {
+        height: "auto",
+        minHeight: 48,
+        minWidth: 120,
+        paddingVertical: 10,
+        marginTop: 4,
     },
 });

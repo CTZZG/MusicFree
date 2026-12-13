@@ -153,9 +153,77 @@ function renderPluginList(env, plugins) {
     return {...rendered, t: loader.load('@/core/i18n').default.t, navigated, panels};
 }
 
+function renderSubscriptions(env) {
+    const dialogs = [];
+    const loader = createModuleLoader({
+        ...createPageStubs(env),
+        '@react-navigation/native': strictStub('navigation', {
+            useNavigation: () => ({goBack: noop}),
+            useTheme: () => ({dark: false}),
+        }),
+        '@react-native-clipboard/clipboard': strictStub('clipboard', {default: {setString: noop}}),
+        '@/components/dialogs/useDialog': strictStub('dialogs', {
+            showDialog: (name, props) => dialogs.push({name, props}),
+        }),
+        '@/pages/setting/settingTypes/pluginSetting/installPluginUtils': strictStub('installPluginUtils', {
+            getPluginSubscriptionUrlKind: () => 'collection',
+        }),
+    });
+    const Subscribe = loader.load('@/pages/setting/settingTypes/pluginSetting/views/pluginSubscribe').default;
+    const rendered = renderLayout(inAppFontScaleScope(loader, {route: 'setting'}, h(Subscribe)), {
+        env, width: env.window.width, height: env.window.height,
+    });
+    return {...rendered, dialogs, t: loader.load('@/core/i18n').default.t};
+}
+
+test('a saved subscription keeps a single add action and names both row actions', () => {
+    const saved = JSON.stringify([{name: 'Source', url: 'https://example.invalid/index.json'}]);
+    const env = createEnv({...PHONES[0], config: {'plugin.subscribeUrl': saved}});
+    const {root, unmount, dialogs, t} = renderSubscriptions(env);
+    try {
+        assert.equal(findAll(root, r => isText(r) && r.text === t('pluginSetting.subscription.emptyHint')).length, 0);
+        for (const key of ['pluginSetting.fabOptions.updateSubscription', 'pluginSetting.subscription.copyUrl']) {
+            assert.ok(isButton(findOne(root, byLabel(t(key)), key)));
+        }
+        findOne(root, byLabel(t('common.add')), 'add subscription').props.onPress();
+        assert.equal(dialogs.length, 1);
+        assert.equal(dialogs[0].name, 'SubscribePluginDialog');
+        assert.equal(dialogs[0].props.editingIndex, undefined);
+    } finally {
+        unmount();
+    }
+});
+
 for (const device of DEVICES) {
     for (const language of LANGUAGES) {
         const where = `${device.name}, ${language}`;
+
+        test(`subscription empty state keeps margins and an inline add action, ${where}`, () => {
+            const env = createEnv({...device, language});
+            const {root, unmount, dialogs, t} = renderSubscriptions(env);
+            try {
+                const hint = findOne(root, r => isText(r) && r.text === t('pluginSetting.subscription.emptyHint'), 'hint');
+                const edges = contentEdges(device);
+                assert.ok(hint.frame.x >= edges.left + CARD_MARGIN - 0.5, describeFrame(hint.frame));
+                assert.ok(rightOf(hint.frame) <= edges.right - CARD_MARGIN + 0.5, describeFrame(hint.frame));
+                const add = findOne(root, byLabel(t('common.add')), 'add subscription');
+                const scroll = findOne(root, r => r.type === 'ScrollView', 'subscription list');
+                assert.ok(findAll(scroll, isButton).includes(add), 'action scrolls with the hint on short screens');
+                assert.ok(add.frame.height >= 47.5 && add.frame.width >= 47.5);
+                assert.ok(add.frame.y >= bottomOf(hint.frame));
+                assert.equal(clippingAncestor(add), null, 'action is reachable');
+                for (const text of findAll(scroll, isText)) {
+                    assertReadable(text, text.text);
+                    assert.equal(text.textInfo.truncated, false);
+                }
+                add.props.onPress();
+                assert.equal(dialogs.length, 1);
+                assert.equal(dialogs[0].name, 'SubscribePluginDialog');
+                assert.equal(typeof dialogs[0].props.onSubmit, 'function');
+            } finally {
+                unmount();
+            }
+        });
 
         test(`plugin management shows its actions on the page, ${where}`, () => {
             const env = createEnv({...device, language});

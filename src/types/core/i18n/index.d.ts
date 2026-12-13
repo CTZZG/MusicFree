@@ -4,7 +4,9 @@ export interface ILanguageData {
     "home.firstListen": string;
     "home.addSource": string;
     "home.importLink": string;
+    "pluginSetting.subscription.emptyTitle": string;
     "pluginSetting.subscription.emptyHint": string;
+    "pluginSetting.subscription.copyUrl": string;
     "playbackRecovery.missing": string;
     "playbackRecovery.enable": string;
     "playbackRecovery.sources": string;
