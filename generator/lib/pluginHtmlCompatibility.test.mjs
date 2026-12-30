@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createRequire} from 'node:module';
 import test from 'node:test';
 
@@ -36,5 +40,38 @@ test('WebDAV directory entries parse with both the RN and Node clients', async (
         assert.equal(multistatus.response[0].href, '/MusicFree/test.json');
         assert.equal(multistatus.response[0].propstat.prop.displayname, '音乐 & B.json');
         assert.equal(Number(multistatus.response[0].propstat.prop.getcontentlength), 120);
+    }
+});
+
+// npm ci applies the patches and verify applies them again. A hunk without
+// leading context can succeed twice, leaving duplicate exports next time.
+test('replaying parser patches leaves installed module bytes unchanged', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'musicfree-parser-'));
+    t.after(() => rmSync(dir, {recursive: true, force: true}));
+    mkdirSync(join(dir, 'patches'));
+    copyFileSync('package.json', join(dir, 'package.json'));
+    const paths = [];
+    for (const [name, version, folders] of [
+        ['domutils', '4.1.2', ['dist']],
+        ['brace-expansion', '5.0.12', ['dist/esm', 'dist/commonjs']],
+    ]) {
+        const patch = `patches/${name}+${version}.patch`;
+        copyFileSync(patch, join(dir, patch));
+        const root = join('node_modules', name);
+        for (const folder of folders) {
+            mkdirSync(join(dir, root, folder), {recursive: true});
+            for (const file of ['index.js', 'index.d.ts']) {
+                paths.push(join(root, folder, file));
+            }
+        }
+        paths.push(join(root, 'package.json'));
+    }
+    for (const path of paths) copyFileSync(path, join(dir, path));
+    execFileSync(process.execPath, [require.resolve('patch-package/index.js'), '--error-on-fail'], {
+        cwd: dir,
+        stdio: 'pipe',
+    });
+    for (const path of paths) {
+        assert.equal(readFileSync(join(dir, path), 'utf8'), readFileSync(path, 'utf8'), path);
     }
 });
