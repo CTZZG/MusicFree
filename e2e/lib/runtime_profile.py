@@ -199,7 +199,26 @@ def memory(text):
     pss = re.search(r"TOTAL PSS:\s*(\d+)", text)
     rss = re.search(r"TOTAL RSS:\s*(\d+)", text)
     check(pss and rss, "Missing total PSS/RSS")
-    return dict(pssKiB=int(pss[1]), rssKiB=int(rss[1]))
+    result = dict(pssKiB=int(pss[1]), rssKiB=int(rss[1]))
+    # Extra columns from the same meminfo call. Only preserve allowlisted
+    # numeric fields, never raw process dumps. Other Android versions may
+    # omit the App Summary or its optional object counters.
+    summary = text.partition("App Summary")[2]
+    categories = {}
+    for line in summary.splitlines():
+        match = re.fullmatch(
+            r"\s*(Java Heap|Native Heap|Code|Stack|Graphics|Private Other|System):"
+            r"\s*(\d+)(?:\s+\d+)?\s*", line)
+        if match:
+            categories[match[1]] = int(match[2])
+    if categories:
+        result["categoryPssKiB"] = categories
+    objects = dict((k, int(v)) for k, v in re.findall(
+        r"(?:^|\s)(Views|ViewRootImpl|AppContexts|Activities|Local Binders|Proxy Binders|WebViews):\s*(\d+)",
+        summary.partition("Objects")[2]))
+    if objects:
+        result["objects"] = objects
+    return result
 
 
 def mem(label, pid):

@@ -53,6 +53,26 @@ class ProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             profile.frame_counts("Total frames rendered: 0\nJanky frames: 0")
 
+    def test_app_summary_preserves_only_named_numeric_columns(self):
+        dump = """Native Heap: 888
+        App Summary
+               Pss(KB)         Rss(KB)
+        Java Heap:  15         55
+        Native Heap: 30        75
+        Private Other: 5
+        System: 10
+        TOTAL PSS: 60    TOTAL RSS: 145
+        Objects
+        Views: 4      ViewRootImpl: 1
+        Activities: 2  AppContexts: 3
+        Other: 5
+        """
+        self.assertEqual(profile.memory(dump), {
+            "pssKiB": 60, "rssKiB": 145,
+            "categoryPssKiB": {"Java Heap": 15, "Native Heap": 30, "Private Other": 5, "System": 10},
+            "objects": {"Views": 4, "ViewRootImpl": 1, "Activities": 2, "AppContexts": 3},
+        })
+
     def test_unfinished_switch_does_not_inherit_next_progress(self):
         marks = "\n".join(f"{i}.000 I RuntimeProbe: next-{i}\n"
                           f"I MusicFreePerf: engine-load at={i*1000+30} gen={i}\n"
