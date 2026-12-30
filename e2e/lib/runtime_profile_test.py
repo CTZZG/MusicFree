@@ -36,6 +36,13 @@ class ProfileTest(unittest.TestCase):
                'bounds="[0,10][800,100]"/></hierarchy>')
         self.assertEqual(profile.labels(xml), [("Perf 001, Perf Artist", [0, 10, 800, 100])])
 
+    def test_both_targets_located_before_playback(self):
+        first, second = (120, 345), (120, 545)
+        with patch.object(profile, "row", side_effect=[first, second]):
+            self.assertEqual(profile.playback_targets(), (first, second))
+        with patch.object(profile, "row", side_effect=[second, first]), self.assertRaises(ValueError):
+            profile.playback_targets()
+
     def test_memory_and_frames(self):
         self.assertEqual(profile.memory("TOTAL PSS:  321 TOTAL RSS:  456"),
                          {"pssKiB": 321, "rssKiB": 456})

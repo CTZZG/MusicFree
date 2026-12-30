@@ -155,6 +155,15 @@ def row(i):
     return find(f"Perf {i:03d}, Perf Artist.*")
 
 
+def playback_targets():
+    # A continuously repainting progress bar can prevent UiAutomator's
+    # wait-for-idle from ever returning a hierarchy during playback.
+    # Locate both rows while idle. No swipes or navigation between taps.
+    first, second = row(0), row(1)
+    check(first[1] < second[1], "Unexpected track order")
+    return first, second
+
+
 def cold_starts():
     values = []
     for i in range(11):
@@ -238,6 +247,7 @@ def tap_song(index, point):
     title = f"Perf {index:03d}"
     wait_for(lambda: session().get("title") == title and
              "engine-progress at=" in marker_log(), title, 30)
+    wait_for(lambda: session().get("state") == "PLAYING", "Playing " + title, 15)
     events = perf_stats.parse(marker_log())
     save(f"tap-{index}.json", events)
     return perf_stats.play(events, "local")
@@ -343,8 +353,9 @@ def run(apk):
         if any(x.startswith("Perf 000,") for x, _ in nodes()):
             break
         shell("input swipe 450 900 450 1850 250")
-    row(0)
-    second = row(1)
+    shell("input swipe 450 900 450 1850 250")
+    long_point, second = playback_targets()
+    save("targets.json", dict(long=long_point, short=second))
     summary["local"] = tap_song(1, second)
     mem("playing", pid)
     shot("playing")
@@ -361,8 +372,8 @@ def run(apk):
     shot("after-skip")
     mem("after-skip", pid)
     check(summary["afterSkip"].get("state") == "PLAYING" and
-          summary["afterSkip"].get("title") not in (None, LONG, "Perf 001"), "No track change")
-    summary["long"] = tap_song(0, row(0))
+          summary["afterSkip"].get("title") == "Perf 007", "Unexpected track after six skips")
+    summary["long"] = tap_song(0, long_point)
     save("summary.json", summary)
     background(pid)
     summary["complete"] = True
