@@ -1,3 +1,4 @@
+import { appendDistinctMedia } from "@/utils/mediaLookup";
 import PlaybackSourceResolver from "./playbackSourceResolver";
 import { getPluginRuntimeRevision, usePluginRuntimeRevision } from "../pluginManager/enabledRevision";
 import MusicVideoController, { type MusicVideoAudioCheckpoint, type MusicVideoState } from "./musicVideoController";
@@ -1336,18 +1337,11 @@ class TrackPlayer
 
     addPlayLater(musicItem: IMusic.IMusicItem | IMusic.IMusicItem[]): void {
         const musicItems = Array.isArray(musicItem) ? musicItem : [musicItem];
-        const nextQueue = [...this.playLaterQueue];
-
-        musicItems.forEach(item => {
-            if (
-                !nextQueue.some(queueItem =>
-                    isSameMediaItem(queueItem, item),
-                ) &&
-                !this.isCurrentMusic(item)
-            ) {
-                nextQueue.push(item);
-            }
-        });
+        const nextQueue = appendDistinctMedia(
+            this.playLaterQueue,
+            musicItems,
+            item => !this.isCurrentMusic(item),
+        );
 
         this.setPlayLaterQueue(nextQueue);
         if (!this.currentMusic && nextQueue.length) {

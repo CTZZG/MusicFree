@@ -1,3 +1,12 @@
+/** Some plugin versions return numeric IDs for the same songs. */
+export function isSameMediaItem(
+    a: ICommon.IMediaBase | null | undefined,
+    b: ICommon.IMediaBase | null | undefined,
+) {
+    // eslint-disable-next-line eqeqeq
+    return !!(a && b && a.id == b.id && a.platform === b.platform);
+}
+
 export function getMediaUniqueKey(mediaItem: ICommon.IMediaBase) {
     return `${mediaItem.platform}@${mediaItem.id}`;
 }

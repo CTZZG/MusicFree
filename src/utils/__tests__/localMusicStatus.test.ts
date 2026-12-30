@@ -1,5 +1,6 @@
 import {
     findLocalMusicItem,
+    findInLocalSnapshot,
     resolveLocalFileCheckItem,
 } from "../localMusicStatus";
 
@@ -39,4 +40,21 @@ describe("localMusicStatus", () => {
     it("falls back to the original item when no local copy exists", () => {
         expect(resolveLocalFileCheckItem([], remoteMusic)).toBe(remoteMusic);
     });
+});
+
+it("does not read the entire local library to display its first screen", () => {
+    let reads = 0;
+    const local = Array.from({ length: 10000 }, (_, i) => ({
+        platform: "local",
+        get id() {
+            reads++;
+            return String(i);
+        },
+    }));
+    for (let i = 0; i < 20; i++) {
+        const request = { platform: "local", id: String(i) };
+        expect(resolveLocalFileCheckItem(local, request)).toBe(local[i]);
+        expect(findInLocalSnapshot(local, request)).toBe(local[i]);
+    }
+    expect(reads).toBeLessThan(500);
 });

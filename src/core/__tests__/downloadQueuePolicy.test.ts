@@ -104,3 +104,18 @@ describe("download queue policy", () => {
         expect(activeTaskKeys.size).toBe(0);
     });
 });
+
+it("uses each batch's current library and keeps the first eligible download", () => {
+    const library = Array.from({ length: 50 }, (_, i) => item(String(i)));
+    const fromElsewhere = item("5", "other");
+    const activeTaskKeys = new Set([getKey(item("9", "other"))]);
+    const options = { activeTaskKeys, getKey, localMusicItems: library };
+    const selection = [item("0"), item("5"), fromElsewhere, item("9", "other"), item("5", "other")];
+
+    expect(filterQueueableDownloadItems(selection, options)).toEqual([fromElsewhere]);
+    library[5] = item("6");
+    const queued = filterQueueableDownloadItems(selection, options);
+    expect(queued).toEqual([selection[1], fromElsewhere]);
+    expect(queued[1]).toBe(fromElsewhere);
+    expect(activeTaskKeys.size).toBe(1);
+});

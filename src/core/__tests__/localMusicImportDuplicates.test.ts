@@ -360,3 +360,90 @@ describe("local removal and destructive file confirmations", () => {
         expect(LocalMusicSheet.getMusicList()).toHaveLength(0);
     });
 });
+
+describe("local library snapshot and scan boundaries", () => {
+    it("publishes new lookup results only after a successful commit", async () => {
+        const library = Array.from({ length: 40 }, (_, i) => ({
+            id: String(i), platform: "local", title: "old-" + i,
+        }));
+        const old = library[27];
+        const replacement = { ...old, title: "replacement" };
+        expect(await LocalMusicSheet.addMusic([...library, replacement])).toBe(40);
+        const lookup = () => LocalMusicSheet.isLocalMusic(old);
+        expect(lookup()).toBe(old);
+        expect(lookup()).toBe(old);
+        require("@/utils/storage").setStorageStrict.mockRejectedValueOnce(new Error("disk full"));
+        await expect(LocalMusicSheet.upsertMusic(replacement)).rejects.toThrow("disk full");
+        expect(lookup()).toBe(old);
+        await LocalMusicSheet.upsertMusic(replacement);
+        expect(lookup()).toBe(replacement);
+        expect(lookup()).toBe(replacement);
+        await LocalMusicSheet.removeMusic(replacement);
+        expect(lookup()).toBeUndefined();
+    });
+
+    it("scans overlapping directories once, including a directory loop", async () => {
+        const fs = require("react-native-fs");
+        const dir = (path: string) => ({ path, isDirectory: () => true });
+        fs.readDir.mockReset().mockImplementation(async (path: string) =>
+            path === "/root" ? [dir("/root/a"), dir("/root/b")] : [dir("/root")],
+        );
+        await LocalMusicSheet.importLocal(["/root", "/root/a", "/root"]);
+        expect(fs.readDir.mock.calls).toEqual([["/root"], ["/root/a"], ["/root/b"]]);
+    });
+
+    it("syncs moved paths and repaired metadata in one batch, preserving manual edits", async () => {
+        const sheets = require("@/core/musicSheet").default;
+        sheets.updateMusicItemReferences.mockClear();
+        const moved = Array.from({ length: 100 }, (_, i) => ({
+            id: String(i), title: "Moved " + i, artist: "E2E Library", platform: "本地",
+            album: "E2E Library Album", duration: 180, artwork: "",
+            $: { localPath: mediaUri(i) },
+        }));
+        const fallback = { title: "fallback", artist: "unknown", duration: 0, album: "unknown" };
+        const repairing = {
+            id: "repair", platform: "本地", ...fallback,
+            $: { localPath: mediaUri(890), localMetadataFallback: fallback },
+        };
+        await LocalMusicSheet.addMusic([...moved, repairing]);
+        mockMediaStore = [
+            ...moved.map((item, i) => audioFile(mediaUri(300 + i), item.title)),
+            audioFile(mediaUri(890), "Recovered"),
+        ];
+        const report = await LocalMusicSheet.importAndroidMediaStore();
+        expect(report).toMatchObject({ weakMatchedCount: 100, metadataEnrichedCount: 1 });
+        expect(sheets.updateMusicItemReferences).toHaveBeenCalledTimes(1);
+        const [apply] = sheets.updateMusicItemReferences.mock.calls[0];
+        moved.forEach((item, i) => {
+            expect(localPath(apply(item))).toBe(mediaUri(300 + i));
+            expect(localPath(item)).toBe(mediaUri(i));
+        });
+        const other = { ...moved[0], platform: "remote" };
+        expect(apply(other)).toBe(other);
+        const repaired = apply({ ...repairing, title: "My edit", artwork: "cover" });
+        expect(repaired).toMatchObject({ title: "My edit", artwork: "cover", artist: "E2E Library" });
+        expect(repaired.$.localMetadataFallback).toBeUndefined();
+    });
+
+    it("relinks only a unique missing song and never guesses among same-title candidates", async () => {
+        const missing = (id: string, title: string, artist = "E2E Library") => ({
+            id, title, artist, platform: "本地", album: "E2E Library Album",
+            $: { localPath: mediaUri(Number(id)) },
+        });
+        const old = [
+            missing("1", "  ReNamed   Track "),
+            missing("2", "Renamed Track", "Different Artist"),
+            missing("3", "Ambiguous"), missing("4", "Ambiguous"),
+        ];
+        await LocalMusicSheet.addMusic(old);
+        mockMediaStore = [
+            audioFile(mediaUri(10), "Renamed Track"),
+            audioFile(mediaUri(11), "Ambiguous"),
+        ];
+        const report = await LocalMusicSheet.importAndroidMediaStore();
+        expect(report).toMatchObject({ weakMatchedCount: 1, addedCount: 1 });
+        expect(localPath(LocalMusicSheet.isLocalMusic(old[0]))).toBe(mediaUri(10));
+        expect(localPath(LocalMusicSheet.isLocalMusic(old[1]))).toBe(mediaUri(2));
+        expect(entries("Ambiguous")).toHaveLength(3);
+    });
+});

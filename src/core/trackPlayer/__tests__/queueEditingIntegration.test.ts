@@ -358,3 +358,16 @@ it("keeps backend queue when removing paused current track and resets only when 
     expect(trackPlayer.currentMusic).toBeNull();
     expect(mockBackend.reset).toHaveBeenCalledTimes(1);
 });
+
+it("appends a batch to Play Later without replacing the current track or earlier duplicates", () => {
+    const queued = Array.from({ length: 32 }, (_, i) => ({ ...songA, id: "priority-" + i }));
+    player.setPlayLaterQueue(queued.slice());
+    const other = { ...songB, platform: "other" };
+    trackPlayer.addPlayLater([
+        songB, songC, { ...queued[1], title: "new" }, other, { ...songC, title: "other" }, songA,
+    ]);
+    expect(trackPlayer.playLaterQueue).toEqual([...queued, songC, other, songA]);
+    expect(trackPlayer.currentMusic.id).toBe(songB.id);
+    expect(mockBackend.seekTo).not.toHaveBeenCalled();
+    expect(mockBackend.reset).not.toHaveBeenCalled();
+});

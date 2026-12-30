@@ -7,22 +7,8 @@ import { getMediaExtraProperty } from "./mediaExtra";
 export {
     getMediaUniqueKey,
     parseMediaUniqueKey,
+    isSameMediaItem,
 } from "./mediaIdentity";
-
-/**
- * 比较两个媒体资源是否相同
- * @param a 
- * @param b 
- * @returns 
- */
-export function isSameMediaItem(
-    a: ICommon.IMediaBase | null | undefined,
-    b: ICommon.IMediaBase | null | undefined,
-) {
-    // eslint-disable-next-line eqeqeq
-    return !!(a && b && a.id == b.id && a.platform === b.platform);
-}
-
 
 /** 获取复位的mediaItem */
 export function resetMediaItem<T extends ICommon.IMediaBase>(

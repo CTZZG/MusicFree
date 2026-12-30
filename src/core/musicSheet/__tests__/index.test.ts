@@ -242,6 +242,57 @@ describe("MusicSheet transactional updates", () => {
         );
     });
 
+    it("writes each affected playlist once and keeps order, IDs and untouched arrays", async () => {
+        const many = Array.from({ length: 500 }, (_, i) => ({ ...songA, id: String(i) }));
+        mockedStorage.getMusicList.mockImplementation(id =>
+            id === sheetA.id ? many : id === sheetB.id ? [many[0], songB] : [songB],
+        );
+        await MusicSheet.setup();
+        const untouched = MusicSheet.getSortedMusicListBySheetId(favorite.id).musicList;
+        setMusicListMock.mockClear();
+        const count = await MusicSheet.updateMusicItemReferences(item =>
+            item.id === songB.id ? item : { ...item, title: "Updated", id: "ignore", platform: "ignore" },
+        );
+        expect(count).toBe(501);
+        expect(setMusicListMock).toHaveBeenCalledTimes(2);
+        expect(setMusicListMock).toHaveBeenCalledWith(sheetA.id, many.map(item => ({ ...item, title: "Updated" })));
+        expect(setMusicListMock).toHaveBeenCalledWith(sheetB.id, [{ ...many[0], title: "Updated" }, songB]);
+        expect(MusicSheet.getSortedMusicListBySheetId(favorite.id).musicList).toBe(untouched);
+    });
+
+    it("restores the old snapshot after a rejected reference write without undoing a later edit", async () => {
+        const sheet = MusicSheet.getSortedMusicListBySheetId(sheetA.id);
+        const old = sheet.musicList;
+        const edit = (item: IMusic.IMusicItem) => ({ ...item, title: "New" });
+        setMusicListMock.mockRejectedValueOnce(new Error("disk full"));
+        await expect(MusicSheet.updateMusicItemReferences(edit)).rejects.toThrow("disk full");
+        expect(sheet.musicList).toBe(old);
+
+        const latest = [songB];
+        setMusicListMock.mockImplementationOnce(async () => {
+            sheet.manualSort(latest);
+            throw new Error("late failure");
+        });
+        await expect(MusicSheet.updateMusicItemReferences(edit)).rejects.toThrow("late failure");
+        expect(sheet.musicList).toBe(latest);
+    });
+
+    it("restores the last incoming duplicate first without replacing current favorites", async () => {
+        const current = Array.from({ length: 20 }, (_, i) => ({
+            ...sheetA, id: "old-" + i, musicList: [],
+        }));
+        await MusicSheet.setStarredMusicSheets(current);
+        const first = { ...current[0], id: "a", title: "old" };
+        const middle = { ...first, id: "b" };
+        const last = { ...first, title: "new" };
+        const input = [first, middle, { ...current[1], title: "changed" }, last];
+        await MusicSheet.resumeStarredMusicSheets(input);
+        const expected = [middle, last, ...current];
+        expect(MusicSheet.getStarredSheets()).toEqual(expected);
+        expect(setStarredSheetsMock).toHaveBeenLastCalledWith(expected);
+        expect(input[0]).toBe(first);
+    });
+
     it("updates starred memory only after persistence succeeds", async () => {
         const starred = [{ ...sheetA, musicList: [] }] as IMusic.IMusicSheetItem[];
         setStarredSheetsMock.mockRejectedValueOnce(

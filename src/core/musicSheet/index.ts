@@ -1,6 +1,7 @@
 /**
  * 歌单管理
  */
+import { appendDistinctMedia } from "@/utils/mediaLookup";
 import { ResumeMode, SortType, localPluginPlatform } from "@/constants/commonConst.ts";
 import { IAppConfig } from "@/types/core/config";
 import { IInjectable } from "@/types/infra";
@@ -573,7 +574,6 @@ class MusicSheetClazz implements IInjectable {
     }
 
     async updateMusicItemReferences(
-        musicItem: IMusic.IMusicItem,
         updater: (item: IMusic.IMusicItem) => IMusic.IMusicItem,
     ) {
         let updatedCount = 0;
@@ -585,13 +585,18 @@ class MusicSheetClazz implements IInjectable {
                 continue;
             }
 
-            const sheetUpdatedCount = musicList.update(musicItem, updater);
-            if (!sheetUpdatedCount) {
+            const change = musicList.updateReferences(updater);
+            if (!change.count) {
                 continue;
             }
 
-            updatedCount += sheetUpdatedCount;
-            await storage.setMusicList(sheet.id, musicList.musicList);
+            try {
+                await storage.setMusicList(sheet.id, musicList.musicList);
+            } catch (error) {
+                change.rollback();
+                throw error;
+            }
+            updatedCount += change.count;
             ee.emit("UpdateMusicList", {
                 sheetId: sheet.id,
                 updateType: "content",
@@ -682,20 +687,12 @@ class MusicSheetClazz implements IInjectable {
             return;
         }
 
-        const mergedSheets = [...getDefaultStore().get(starredMusicSheetsAtom)];
-        for (let i = sheets.length - 1; i >= 0; i -= 1) {
-            const sheet = sheets[i];
-            if (
-                !mergedSheets.some(it =>
-                    isSameMediaItem(
-                        it as ICommon.IMediaBase,
-                        sheet as ICommon.IMediaBase,
-                    ),
-                )
-            ) {
-                mergedSheets.unshift(sheet);
-            }
-        }
+        // Restore prepends new sheets, with the last incoming duplicate winning.
+        const current = getDefaultStore().get(starredMusicSheetsAtom);
+        const mergedSheets = appendDistinctMedia(
+            [...current].reverse(),
+            [...sheets].reverse(),
+        ).reverse();
         await this.setStarredMusicSheets(mergedSheets);
     }
 }

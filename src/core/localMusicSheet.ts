@@ -1,3 +1,4 @@
+import { appendDistinctMedia, createMediaCandidates } from "@/utils/mediaLookup";
 import {
     StorageKeys,
     internalSerializeKey,
@@ -21,7 +22,7 @@ import {
 } from "@/utils/mediaUtils";
 import { patchMediaExtra } from "@/utils/mediaExtra";
 import {
-    findLocalMusicItem,
+    findInLocalSnapshot,
     resolveLocalFileCheckItem,
 } from "@/utils/localMusicStatus";
 import { localFileExistsResolver } from "@/utils/localFileStatusCache";
@@ -203,12 +204,7 @@ export async function addMusic(
     });
     let addedCount = 0;
     await localSheetRepository.mutate(current => {
-        const newSheet = [...current];
-        musicItems.forEach(mi => {
-            if (newSheet.findIndex(_ => isSameMediaItem(mi, _)) === -1) {
-                newSheet.push(mi);
-            }
-        });
+        const newSheet = appendDistinctMedia(current, musicItems);
         addedCount = newSheet.length - current.length;
         return newSheet.length === current.length ? current : newSheet;
     });
@@ -216,9 +212,7 @@ export async function addMusic(
 }
 
 async function upsertMusic(musicItem: IMusic.IMusicItem) {
-    const previousMusicItem = localSheet.find(item =>
-        isSameMediaItem(item, musicItem),
-    );
+    const previousMusicItem = isLocalMusic(musicItem);
     const previousLocalPath = previousMusicItem
         ? getLocalPath(previousMusicItem)
         : null;
@@ -722,37 +716,64 @@ function patchLocalPath(
     };
 }
 
-async function syncLocalMusicPathReferences(musicItem: IMusic.IMusicItem) {
-    const localPath = getLocalPath(musicItem);
-    if (!localPath) {
-        return;
-    }
-
-    patchMediaExtra(musicItem, {
-        downloaded: true,
-        localPath,
-    });
-    await MusicSheet.updateMusicItemReferences(musicItem, item =>
-        patchLocalPath(item, localPath),
-    );
+interface MetadataReferenceUpdate {
+    musicItem: IMusic.IMusicItem;
+    fallback: ILocalMetadataFallbackSnapshot;
 }
 
-async function syncLocalMusicMetadataReferences(
-    musicItem: IMusic.IMusicItem,
-    fallback: ILocalMetadataFallbackSnapshot,
+/** Apply paths before metadata, with one serialization per affected playlist. */
+async function syncLocalMusicReferences(
+    paths: Iterable<IMusic.IMusicItem>,
+    metadata: Iterable<MetadataReferenceUpdate> = [],
 ) {
-    await MusicSheet.updateMusicItemReferences(musicItem, item => {
-        const nextInternal = {
-            ...(item[internalSerializeKey] ?? {}),
-            ...(musicItem[internalSerializeKey] ?? {}),
-        };
-        delete nextInternal[localMetadataFallbackKey];
-        return {
-            ...item,
-            ...resolveEnrichedLocalMusicMetadata(item, fallback, musicItem),
-            artwork: item.artwork || musicItem.artwork,
-            [internalSerializeKey]: nextInternal,
-        };
+    const updates: Array<{
+        platform: string;
+        id: string;
+        apply: (item: IMusic.IMusicItem) => IMusic.IMusicItem;
+    }> = [];
+    for (const musicItem of paths) {
+        const localPath = getLocalPath(musicItem);
+        if (!localPath) {
+            continue;
+        }
+        patchMediaExtra(musicItem, { downloaded: true, localPath });
+        updates.push({
+            platform: musicItem.platform,
+            id: musicItem.id,
+            apply: item => patchLocalPath(item, localPath),
+        });
+    }
+    for (const { musicItem, fallback } of metadata) {
+        updates.push({
+            platform: musicItem.platform,
+            id: musicItem.id,
+            apply(item) {
+                const nextInternal = {
+                    ...(item[internalSerializeKey] ?? {}),
+                    ...(musicItem[internalSerializeKey] ?? {}),
+                };
+                delete nextInternal[localMetadataFallbackKey];
+                return {
+                    ...item,
+                    ...resolveEnrichedLocalMusicMetadata(item, fallback, musicItem),
+                    artwork: item.artwork || musicItem.artwork,
+                    [internalSerializeKey]: nextInternal,
+                };
+            },
+        });
+    }
+    if (!updates.length) {
+        return;
+    }
+    const candidates = createMediaCandidates(updates);
+    await MusicSheet.updateMusicItemReferences(item => {
+        let next = item;
+        for (const update of candidates(item)) {
+            if (isSameMediaItem(item, update)) {
+                next = update.apply(next);
+            }
+        }
+        return next;
     });
 }
 
@@ -771,14 +792,14 @@ async function getMusicCandidates(
     const _importToken = nanoid();
     importToken = _importToken;
     const candidates: ILocalMusicScanCandidate[] = [];
-    let peek: string | undefined;
+    const visited = new Set(folderPaths);
     let dirFiles: ReadDirItem[] = [];
     try {
-        while (folderPaths.length !== 0) {
+        for (let cursor = 0; cursor < folderPaths.length; cursor++) {
             if (importToken !== _importToken) {
                 throw new Error("Import Broken");
             }
-            peek = folderPaths.shift() as string;
+            const peek = folderPaths[cursor];
             try {
                 dirFiles = await readDir(peek);
             } catch {
@@ -786,8 +807,11 @@ async function getMusicCandidates(
             }
 
             dirFiles.forEach(item => {
-                if (item.isDirectory() && !folderPaths.includes(item.path)) {
-                    folderPaths.push(item.path);
+                if (item.isDirectory()) {
+                    if (!visited.has(item.path)) {
+                        visited.add(item.path);
+                        folderPaths.push(item.path);
+                    }
                 } else if (localMediaFilter(item.path)) {
                     const size = Number(item.size);
                     candidates.push({
@@ -1064,9 +1088,8 @@ function findUniqueFileIdentityMatchKey(
 
 function findUniqueWeakMatchKey(
     importedMusicItem: IMusic.IMusicItem,
-    context: ILocalMusicMatchContext,
+    candidatesByTitle: ReadonlyMap<string, ILocalMusicMatchContext["weakCandidates"]>,
     usedWeakMatchKeys: Set<string>,
-    availableKeys: ReadonlySet<string>,
 ) {
     if (importedMusicItem.platform !== localPluginPlatform) {
         return null;
@@ -1079,11 +1102,8 @@ function findUniqueWeakMatchKey(
 
     let matchedKey: string | null = null;
     let matchedCount = 0;
-    for (const candidate of context.weakCandidates) {
-        if (
-            usedWeakMatchKeys.has(candidate.key) ||
-            !availableKeys.has(candidate.key)
-        ) {
+    for (const candidate of candidatesByTitle.get(importedInfo.title) ?? []) {
+        if (usedWeakMatchKeys.has(candidate.key)) {
             continue;
         }
         if (!isWeakMatch(candidate.info, importedInfo)) {
@@ -1127,10 +1147,7 @@ async function mergeImportedMusicItems(
     }
 
     const referenceUpdates = new Map<string, IMusic.IMusicItem>();
-    const metadataReferenceUpdates = new Map<
-        string,
-        { musicItem: IMusic.IMusicItem; fallback: ILocalMetadataFallbackSnapshot }
-    >();
+    const metadataReferenceUpdates = new Map<string, MetadataReferenceUpdate>();
     await localSheetRepository.mutate(current => {
         if (token !== importToken) {
             throw new Error("Import Broken");
@@ -1178,20 +1195,25 @@ async function mergeImportedMusicItems(
                 claimedFileIdentities.add(fileIdentity);
             }
         };
-        const availableWeakMatchKeys = new Set(
-            context.weakCandidates
-                .filter(candidate => {
-                    const currentIndex = existingIndexByKey.get(candidate.key);
-                    return (
-                        currentIndex !== undefined &&
-                        isSameLocalPath(
-                            getLocalPath(nextSheet[currentIndex]),
-                            context.localPathByKey.get(candidate.key) ?? null,
-                        )
-                    );
-                })
-                .map(candidate => candidate.key),
-        );
+        // A moved file can only match a missing entry with the same normalized
+        // title. Keep every candidate so an ambiguous match is still rejected.
+        const candidatesByTitle = new Map<string, ILocalMusicMatchContext["weakCandidates"]>();
+        for (const candidate of context.weakCandidates) {
+            const index = existingIndexByKey.get(candidate.key);
+            if (
+                index === undefined ||
+                !isSameLocalPath(
+                    getLocalPath(nextSheet[index]),
+                    context.localPathByKey.get(candidate.key) ?? null,
+                )
+            ) {
+                continue;
+            }
+            const title = candidate.info.title;
+            const group = candidatesByTitle.get(title) ?? [];
+            group.push(candidate);
+            candidatesByTitle.set(title, group);
+        }
         let changed = false;
 
         musicItems.forEach(importedMusicItem => {
@@ -1320,9 +1342,8 @@ async function mergeImportedMusicItems(
 
             const weakMatchKey = findUniqueWeakMatchKey(
                 importedMusicItem,
-                context,
+                candidatesByTitle,
                 usedWeakMatchKeys,
-                availableWeakMatchKeys,
             );
             const weakMatchIndex = weakMatchKey
                 ? existingIndexByKey.get(weakMatchKey)
@@ -1362,15 +1383,10 @@ async function mergeImportedMusicItems(
         return changed ? nextSheet : current;
     });
 
-    for (const updatedMusicItem of referenceUpdates.values()) {
-        await syncLocalMusicPathReferences(updatedMusicItem);
-    }
-    for (const update of metadataReferenceUpdates.values()) {
-        await syncLocalMusicMetadataReferences(
-            update.musicItem,
-            update.fallback,
-        );
-    }
+    await syncLocalMusicReferences(
+        referenceUpdates.values(),
+        metadataReferenceUpdates.values(),
+    );
 
     return report;
 }
@@ -1602,7 +1618,7 @@ async function importLocal(
     onProgress?: LocalMusicScanProgressListener,
 ) {
     const startedAt = Date.now();
-    const folderPaths = [..._folderPaths.map(normalizeFsPath)];
+    const folderPaths = [...new Set(_folderPaths.map(normalizeFsPath))];
     trace("本地音乐扫描开始", {
         folderCount: folderPaths.length,
     });
@@ -1735,13 +1751,13 @@ async function importLocalCandidates(
 function isLocalMusic(
     musicItem: ICommon.IMediaBase | null,
 ): IMusic.IMusicItem | undefined {
-    return findLocalMusicItem(localSheet, musicItem);
+    return findInLocalSnapshot(localSheet, musicItem);
 }
 
 function useLocalMusic(musicItem: IMusic.IMusicItem | null) {
     const localMusicState = localSheetStateMapper.useMappedState();
     return useMemo(
-        () => findLocalMusicItem(localMusicState, musicItem),
+        () => findInLocalSnapshot(localMusicState, musicItem),
         [localMusicState, musicItem],
     );
 }
@@ -1853,7 +1869,7 @@ async function relocateMusic(musicItem: IMusic.IMusicItem, newPath: string) {
         return nextSheet;
     });
 
-    await syncLocalMusicPathReferences(updatedMusicItem!);
+    await syncLocalMusicReferences([updatedMusicItem!]);
     [previousLocalPath, nextLocalPath].forEach(localPath => {
         if (localPath) {
             localFileExistsResolver.invalidate(normalizeFsPath(localPath));

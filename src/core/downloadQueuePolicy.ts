@@ -1,9 +1,20 @@
-import { findLocalMusicItem } from "@/utils/localMusicStatus";
+import { createMediaLookup, findMediaItem } from "@/utils/mediaLookup";
 
 export interface DownloadQueuePolicyOptions {
     activeTaskKeys: ReadonlySet<string>;
     localMusicItems: readonly ICommon.IMediaBase[];
     getKey(musicItem: ICommon.IMediaBase): string;
+}
+
+function queueableKey(
+    musicItem: ICommon.IMediaBase,
+    options: DownloadQueuePolicyOptions,
+    findLocal: (item: ICommon.IMediaBase) => ICommon.IMediaBase | undefined,
+) {
+    const key = options.getKey(musicItem);
+    return options.activeTaskKeys.has(key) || findLocal(musicItem)
+        ? undefined
+        : key;
 }
 
 export function shouldQueueDownloadTask<T extends ICommon.IMediaBase>(
@@ -13,33 +24,29 @@ export function shouldQueueDownloadTask<T extends ICommon.IMediaBase>(
     if (!musicItem) {
         return false;
     }
-
-    if (options.activeTaskKeys.has(options.getKey(musicItem))) {
-        return false;
-    }
-
-    return !findLocalMusicItem(options.localMusicItems, musicItem);
+    return queueableKey(musicItem, options, item =>
+        findMediaItem(options.localMusicItems, item),
+    ) !== undefined;
 }
 
 export function filterQueueableDownloadItems<T extends ICommon.IMediaBase>(
     musicItems: readonly T[],
     options: DownloadQueuePolicyOptions,
 ) {
-    const acceptedTaskKeys = new Set(options.activeTaskKeys);
+    const activeTaskKeys = new Set(options.activeTaskKeys);
+    const batch = { ...options, activeTaskKeys };
+    const findLocal = createMediaLookup(options.localMusicItems);
     const acceptedItems: T[] = [];
 
     for (const musicItem of musicItems) {
-        if (
-            !shouldQueueDownloadTask(musicItem, {
-                ...options,
-                activeTaskKeys: acceptedTaskKeys,
-            })
-        ) {
+        if (!musicItem) {
             continue;
         }
-
-        acceptedItems.push(musicItem);
-        acceptedTaskKeys.add(options.getKey(musicItem));
+        const key = queueableKey(musicItem, batch, findLocal);
+        if (key !== undefined) {
+            acceptedItems.push(musicItem);
+            activeTaskKeys.add(key);
+        }
     }
 
     return acceptedItems;

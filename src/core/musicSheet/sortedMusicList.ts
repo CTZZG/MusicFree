@@ -157,25 +157,32 @@ export default class SortedMusicList {
         this.removeFromCountMap(removedItems);
     }
 
-    update(
-        musicItem: IMusic.IMusicItem,
-        updater: (item: IMusic.IMusicItem) => IMusic.IMusicItem,
-    ) {
-        let updatedCount = 0;
-        this.array = this.array.map(item => {
-            if (!isSameMediaItem(item, musicItem)) {
-                return item;
+    /** Copy only touched lists. A newer edit must survive a rejected write. */
+    updateReferences(updater: (item: IMusic.IMusicItem) => IMusic.IMusicItem) {
+        const previous = this.array;
+        let next = previous;
+        let count = 0;
+        for (let i = 0; i < previous.length; i++) {
+            const item = previous[i];
+            const updated = updater(item);
+            if (updated === item) {
+                continue;
             }
-
-            updatedCount += 1;
-            const updatedItem = updater(item);
-            return {
-                ...updatedItem,
-                id: item.id,
-                platform: item.platform,
-            };
-        });
-        return updatedCount;
+            if (next === previous) {
+                next = previous.slice();
+            }
+            next[i] = { ...updated, id: item.id, platform: item.platform };
+            count++;
+        }
+        this.array = next;
+        return {
+            count,
+            rollback: () => {
+                if (this.array === next) {
+                    this.array = previous;
+                }
+            },
+        };
     }
 
     clearAll() {
