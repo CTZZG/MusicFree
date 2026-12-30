@@ -1,0 +1,383 @@
+"""Android 14 Release measurements. Only runs on a fresh emulator with generated files."""
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from xml.etree import ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import media_session
+import perf_stats
+
+OUT = Path("runtime-results")
+TRACKS = Path("PerfBench")
+PKG = "fun.upup.musicfree"
+COUNT = 160
+LONG = "Perf 000"
+
+
+def save(name, data):
+    (OUT / name).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def append(name, row):
+    with (OUT / name).open("a") as stream:
+        print(json.dumps(row, ensure_ascii=False), file=stream, flush=True)
+    print(name, row, flush=True)
+
+
+def check(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def verify_apk(apk, commit):
+    check(re.fullmatch("[0-9a-f]{40}", commit), "Expected complete commit")
+    check(not apk.is_symlink() and re.fullmatch(
+        r"MusicFree-[-.\w]+-app-x86_64-release\.apk", apk.name), "Unexpected apk filename")
+    info = (apk.parent / "android-build-info.txt").read_text()
+    check(re.findall(r"^Commit: (\w+)$", info, re.M) == [commit], "Wrong build commit")
+    sums = (apk.parent / "SHA256SUMS.txt").read_text().splitlines()
+    digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+    check(sums.count(digest + "  " + apk.name) == 1, "APK checksum mismatch")
+    return dict(apk=apk.name, commit=commit, sha256=digest)
+
+
+def make_tracks():
+    TRACKS.mkdir()
+    for long in (True, False):
+        name = "Perf 000" if long else "Perf 001"
+        # Identical lengths and artwork for each paired run. The list uses fixed-width titles.
+        track = TRACKS / (name + ".mp3")
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=330:sample_rate=16000:duration=" + ("2100" if long else "95"),
+                        "-f", "lavfi", "-i", "color=c=teal:size=512x512:d=0.04",
+                        "-map", "0:a", "-map", "1:v", "-c:v", "mjpeg",
+                        "-disposition:v", "attached_pic", "-c:a", "libmp3lame", "-b:a", "16k",
+                        "-id3v2_version", "3", "-metadata", "title=" + name, "-metadata",
+                        "artist=Perf Artist", "-metadata", "album=Perf Album", str(track)], check=True)
+        duration = float(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "csv=p=0", str(track)], text=True))
+        check(abs(duration - (2100 if long else 95)) < 1, "Truncated audio fixture")
+    template = track.read_bytes()
+    check(template.count(b"Perf 001") == 1, "Missing ID3 title")
+    for i in range(2, COUNT):
+        title = f"Perf {i:03d}"
+        (TRACKS / (title + ".mp3")).write_bytes(template.replace(b"Perf 001", title.encode()))
+    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(TRACKS.iterdir())}
+
+
+def adb(*cmd, timeout=35):
+    return subprocess.check_output(["adb", *cmd], timeout=timeout).decode(errors="replace").strip()
+
+
+def shell(cmd):
+    return adb("shell", cmd)
+
+
+def shot(name):
+    (OUT / (name + ".png")).write_bytes(subprocess.check_output(
+        ["adb", "exec-out", "screencap", "-p"], timeout=25))
+
+
+def wait_for(get, label, seconds=60):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = get()
+        if value:
+            return value
+        time.sleep(0.6)
+    raise RuntimeError("Timeout: " + label)
+
+
+def labels(xml):
+    items = []
+    for node in ET.fromstring(xml).iter("node"):
+        if node.get("package") != PKG:
+            continue
+        rect = [int(x) for x in re.findall(r"-?\d+", node.get("bounds", ""))]
+        if len(rect) != 4 or rect[0] >= rect[2] or rect[1] >= rect[3]:
+            continue
+        for field in ("text", "content-desc"):
+            text = node.get(field)
+            if text:
+                items.append((text, rect))
+    return items
+
+
+def nodes():
+    try:
+        xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
+        return labels(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + 12])
+    except (ET.ParseError, subprocess.SubprocessError, ValueError):
+        return []
+
+
+def find(pattern, tap=False, seconds=60):
+    def match():
+        for text, (l, t, r, b) in nodes():
+            if re.fullmatch(pattern, text):
+                return ((l+r)//2, (t+b)//2)
+    point = wait_for(match, pattern, seconds)
+    if tap:
+        shell("input tap %d %d" % point)
+    return point
+
+
+def marker_log():
+    return adb("logcat", "-d", "-v", "epoch", "-s", "ActivityTaskManager:I",
+               "MusicFreePerf:I", "SplashScreenView:V", "RuntimeProbe:I")
+
+
+def start():
+    return shell(f"am start -W -n {PKG}/.MainActivity")
+
+
+def restart():
+    shell(f"am force-stop {PKG}")
+    time.sleep(3)
+    adb("logcat", "-c")
+    return start()
+
+
+def open_local():
+    find("资料库", True)
+    find("本地音乐", True)
+    find("bars-3")
+
+
+def row(i):
+    return find(f"Perf {i:03d}, Perf Artist.*")
+
+
+def cold_starts():
+    values = []
+    for i in range(11):
+        raw = restart()
+        check("Status: ok" in raw and "Error:" not in raw, "Activity start failed")
+        check(not re.search(r"LaunchState: (HOT|WARM)", raw), "Not a cold start")
+        wait_for(lambda: "home-drawn at=" in marker_log(), "home-drawn")
+        log = marker_log()
+        # Only retain timing markers and the launch of this app.
+        log = "\n".join(line for line in log.splitlines() if
+                        "MusicFreePerf" in line or PKG in line or "SplashScreenView" in line)
+        (OUT / f"cold-{i}.txt").write_text(raw + "\n" + log + "\n")
+        begin = perf_stats.launch_start(log, PKG)
+        item = perf_stats.cold(perf_stats.parse(log), begin, perf_stats.system_times(log, PKG, begin))
+        append("cold.jsonl", dict(run=i, warmup=i == 0, **item))
+        if i:
+            values.append(item["cold_home_drawn_ms"])
+    return stats(values)
+
+
+def stats(values):
+    return dict(n=len(values), median=perf_stats.median(values), p95=sorted(values)[math.ceil(len(values)*.95)-1])
+
+
+def frame_counts(text):
+    total = int(re.search(r"Total frames rendered:\s*(\d+)", text)[1])
+    jank = int(re.search(r"Janky frames:\s*(\d+)", text)[1])
+    check(0 <= jank <= total and total > 0, "Invalid gfxinfo interval")
+    return dict(frames=total, jank=jank, jankPct=round(100*jank/total, 2))
+
+
+def memory(text):
+    pss = re.search(r"TOTAL PSS:\s*(\d+)", text)
+    rss = re.search(r"TOTAL RSS:\s*(\d+)", text)
+    check(pss and rss, "Missing total PSS/RSS")
+    return dict(pssKiB=int(pss[1]), rssKiB=int(rss[1]))
+
+
+def mem(label, pid):
+    check(shell("pidof -s " + PKG) == pid, "App process changed")
+    data = shell("dumpsys meminfo " + pid)
+    result = memory(data)
+    high = shell(f"grep VmHWM /proc/{pid}/status 2>/dev/null || true")
+    if match := re.search(r"VmHWM:\s*(\d+)", high):
+        result["highRssKiB"] = int(match[1])
+    append("memory.jsonl", dict(label=label, pid=pid, **result))
+
+
+def scroll(pid):
+    size = shell("wm size")
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
+    def visible():
+        return [text for text, _ in nodes() if re.fullmatch(r"Perf \d+, Perf Artist.*", text)]
+    rows = wait_for(visible, "initial tracks")
+    intervals = []
+    for i, direction in enumerate([1, -1, 1, -1]):
+        top, bottom, x = int(h*.39), int(h*.75), int(w*.46)
+        y1, y2 = (bottom, top) if direction == 1 else (top, bottom)
+        shell("dumpsys gfxinfo " + PKG + " reset")
+        shell("; ".join([f"input swipe {x} {y1} {x} {y2} 320; sleep 0.12"] * 7))
+        time.sleep(1.5)
+        raw = shell("dumpsys gfxinfo " + PKG)
+        (OUT / f"gfx-{i}.txt").write_text(raw)
+        after = wait_for(visible, "rows after scroll")
+        shot(f"scroll-{i}")
+        check(rows != after, "Scroll did not change visible rows")
+        intervals.append(dict(direction=direction, before=rows, after=after, **frame_counts(raw)))
+        save("scroll.json", intervals)
+        mem("scroll-" + str(i), pid)
+        rows = after
+    return intervals
+
+
+def session():
+    return media_session.parse(shell("dumpsys media_session"))
+
+
+def tap_song(index, point):
+    adb("logcat", "-c")
+    shell("input tap %d %d" % point)
+    title = f"Perf {index:03d}"
+    wait_for(lambda: session().get("title") == title and
+             "engine-progress at=" in marker_log(), title, 30)
+    events = perf_stats.parse(marker_log())
+    save(f"tap-{index}.json", events)
+    return perf_stats.play(events, "local")
+
+
+def rapid_switch(text):
+    groups = []
+    for line in text.splitlines():
+        m = re.search(r"RuntimeProbe\s*:\s*next-(\d+)", line)
+        if m:
+            groups.append(dict(index=int(m[1]), at=int(float(line.split()[0])*1000), events=[]))
+        elif groups:
+            groups[-1]["events"].extend(perf_stats.parse(line))
+    check([g["index"] for g in groups] == list(range(6)), "Incomplete key sequence")
+    for group in groups:
+        for event in group["events"]:
+            if event["name"] != "engine-progress":
+                continue
+            gen = event["detail"].get("gen")
+            if gen and perf_stats.first(group["events"], "engine-load", gen=gen):
+                group["progressMs"] = event["at"] - group["at"]
+                group["generation"] = gen
+                break
+    return groups
+
+
+def background(pid):
+    first = session()
+    check(first.get("title") == LONG and first.get("state") == "PLAYING", "Wrong long track")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(3)
+    shot("background")
+    begin = time.monotonic()
+    previous = first
+    for i in range(31):
+        time.sleep(max(0, begin + i*60 - time.monotonic()))
+        focus = shell("dumpsys window | grep mCurrentFocus")
+        check("mCurrentFocus=" in focus and PKG not in focus and "null" not in focus, "Home lost focus")
+        current = session()
+        append("background.jsonl", dict(minute=i, elapsed=time.monotonic()-begin, **current))
+        mem("background-" + str(i), pid)
+        check(current.get("title") == LONG and current.get("state") == "PLAYING", "Background stopped")
+        if i:
+            problem = media_session.check_playing(LONG, previous, current, 1000)
+            check(not problem, problem)
+        previous = current
+    start()
+    wait_for(lambda: PKG in shell("dumpsys window | grep mCurrentFocus"), "foreground")
+    time.sleep(2)
+    shot("resume")
+    mem("resume", pid)
+    resumed = session()
+    save("resume.json", resumed)
+    problem = media_session.check_playing(LONG, previous, resumed, 1)
+    check(not problem, problem)
+
+
+def require_fresh_emulator():
+    check(shell("getprop ro.kernel.qemu") == "1" and shell("getprop ro.build.version.sdk") == "34",
+          "Requires disposable API 34 emulator")
+    check(not shell("pm list packages " + PKG), "Refusing to overwrite existing app")
+    check(shell("test ! -e /sdcard/Music/PerfBench && echo clean") == "clean", "Existing music fixtures")
+
+
+def run(apk):
+    adb("root")
+    adb("wait-for-device")
+    shell("settings put global hide_error_dialogs 1; svc power stayon true; wm dismiss-keyguard")
+    check("Success" in adb("install", "-g", str(apk), timeout=100), "APK installation failed")
+    adb("push", str(TRACKS), "/sdcard/Music/PerfBench", timeout=120)
+    query = ("content query --uri content://media/external/audio/media --projection _id:_data "
+             "--where \"_data LIKE '/storage/emulated/0/Music/PerfBench/%'\"")
+    def ready():
+        return shell(query).count("PerfBench/Perf ") == COUNT
+    try:
+        wait_for(ready, "MediaStore import", 20)
+    except RuntimeError:
+        adb("shell", "for f in /sdcard/Music/PerfBench/*.mp3; do am broadcast "
+            "-a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://'\"$f\" >/dev/null; done",
+            timeout=120)
+        wait_for(ready, "MediaStore import", 60)
+    start()
+    open_local()
+    find("bars-3", True)
+    find("扫描系统音乐库", True)
+    find("扫描结果", seconds=120)
+    find("发现 .*")
+    shot("scanned")
+    summary = {"cold": cold_starts()}
+    save("summary.json", summary)
+    pid = shell("pidof -s " + PKG)
+    check(pid.isdigit(), "Missing app PID")
+    mem("home", pid)
+    open_local()
+    row(0)
+    time.sleep(3)
+    shot("list")
+    mem("list", pid)
+    summary["scroll"] = scroll(pid)
+    save("summary.json", summary)
+    # Return to the start even if fling distances differed.
+    for _ in range(15):
+        if any(x.startswith("Perf 000,") for x, _ in nodes()):
+            break
+        shell("input swipe 450 900 450 1850 250")
+    row(0)
+    second = row(1)
+    summary["local"] = tap_song(1, second)
+    mem("playing", pid)
+    shot("playing")
+    adb("logcat", "-c")
+    shell("; ".join(f"log -t RuntimeProbe next-{i}; input keyevent KEYCODE_MEDIA_NEXT; sleep 0.75"
+                    for i in range(6)))
+    time.sleep(6)
+    log = marker_log()
+    (OUT / "skip-markers.txt").write_text("\n".join(
+        line for line in log.splitlines() if "MusicFreePerf" in line or "RuntimeProbe" in line))
+    summary["skip"] = rapid_switch(log)
+    summary["afterSkip"] = session()
+    save("summary.json", summary)
+    shot("after-skip")
+    mem("after-skip", pid)
+    check(summary["afterSkip"].get("state") == "PLAYING" and
+          summary["afterSkip"].get("title") not in (None, LONG, "Perf 001"), "No track change")
+    summary["long"] = tap_song(0, row(0))
+    save("summary.json", summary)
+    background(pid)
+    summary["complete"] = True
+    save("summary.json", summary)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "prepare":
+        save("apk.json", verify_apk(Path(sys.argv[2]), sys.argv[3]))
+        save("fixture.json", make_tracks())
+    elif sys.argv[1] == "run":
+        require_fresh_emulator()
+        try:
+            run(Path(sys.argv[2]))
+        except Exception:
+            shot("failure")
+            save("last-screen.json", nodes())
+            raise

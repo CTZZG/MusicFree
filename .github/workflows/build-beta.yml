@@ -32,7 +32,7 @@ on:
                 default: ''
                 type: string
             e2e_suite:
-                description: '跑哪些自动测试：all 全部；widget 桌面播放条；mv 正常播放页视频/返回歌曲/EOF接管；lyric-boundaries 字宽/长音/重载；playback-font 大字体与刷新按钮；player-observation 播放页/迷你条1x/0x录屏；experience 首页/分享/播放信息；storage 下载/迁移故障；power 锁屏/省电；download-source 备用下载/WMA标签；backup 备份恢复/存储读取重试；library 本地音乐库；perf 性能基线（不设门限）；crash 本机崩溃记录'
+                description: '跑哪些自动测试：all 全部；widget 桌面播放条；mv 正常播放页视频/返回歌曲/EOF接管；lyric-boundaries 字宽/长音/重载；playback-font 大字体与刷新按钮；player-observation 播放页/迷你条1x/0x录屏；experience 首页/分享/播放信息；storage 下载/迁移故障；power 锁屏/省电；download-source 备用下载/WMA标签；backup 备份恢复/存储读取重试；library 本地音乐库；perf 性能基线（不设门限）；runtime 复用已有包测冷启动、列表和后台播放（需填运行 ID、build_ref，Android 14）；crash 本机崩溃记录'
                 required: false
                 default: 'all'
                 type: choice
@@ -50,6 +50,7 @@ on:
                     - library
                     - backup
                     - perf
+                    - runtime
                     - crash
             e2e_android:
                 description: '模拟器的 Android 版本：14 是产品支持的最低版本；17（API 37.0）同时打开后台音频加固（throw），用替身作对照，检查本应用没有被拦下'
@@ -87,6 +88,10 @@ jobs:
                   SELECTED_SUITE: ${{ inputs.e2e_suite || 'all' }}
                   SELECTED_PRELUDE: ${{ inputs.e2e_all_prelude || 'post-mv' }}
               run: |
+                  if [[ "$SELECTED_SUITE" == runtime && "${{ inputs.e2e_apk_run_id != '' && !inputs.force_build && inputs.e2e }}" != true ]]; then
+                    echo '::error::runtime requires an existing APK, e2e enabled and force_build off.'
+                    exit 1
+                  fi
                   source e2e/lib/all_prelude.sh
                   if ! preludes=$(resolve_workflow_preludes "$SELECTED_SUITE" "$SELECTED_PRELUDE"); then
                     echo '::error title=E2E::The selected prelude is not valid for this suite.'
@@ -116,7 +121,7 @@ jobs:
 
     build-beta:
         needs: check-version
-        if: needs.check-version.outputs.should_build == 'true' && inputs.e2e_apk_run_id == ''
+        if: needs.check-version.outputs.should_build == 'true' && inputs.e2e_apk_run_id == '' && inputs.e2e_suite != 'runtime'
         runs-on: ubuntu-latest
         env:
             NODE_VERSION: '22'
@@ -376,12 +381,78 @@ jobs:
                     ls -1 dist | sed 's/^/- /'
                   } >> "$GITHUB_STEP_SUMMARY"
 
+    # Same public UI for an existing Release or Beta. Never publish to refs/e2e/latest.
+    runtime-profile:
+        name: Android runtime profile
+        if: inputs.e2e_suite == 'runtime' && inputs.e2e && inputs.e2e_apk_run_id != '' && !inputs.force_build
+        runs-on: ubuntu-latest
+        timeout-minutes: 55
+        permissions:
+            actions: read
+            contents: read
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  persist-credentials: false
+            - name: Validate profile selection
+              env:
+                  COMMIT: ${{ inputs.build_ref }}
+                  RUN: ${{ inputs.e2e_apk_run_id }}
+                  API: ${{ inputs.e2e_android }}
+              run: |
+                  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$RUN" =~ ^[0-9]+$ && "$API" == 14 ]]
+                  python3 -I e2e/lib/runtime_profile_test.py
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: '{beta-apks-*,MusicFree-Android-*}'
+                  path: apk
+                  merge-multiple: true
+                  run-id: ${{ inputs.e2e_apk_run_id }}
+                  github-token: ${{ github.token }}
+            - name: Check the APK and prepare local tracks
+              env:
+                  COMMIT: ${{ inputs.build_ref }}
+              run: |
+                  set -euo pipefail
+                  shopt -s nullglob
+                  files=(apk/*-app-x86_64-release.apk)
+                  [[ ${#files[@]} == 1 ]]
+                  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+                    sudo apt-get update
+                    sudo apt-get install -y ffmpeg
+                  fi
+                  mkdir runtime-results
+                  python3 -I e2e/lib/runtime_profile.py prepare "${files[0]}" "$COMMIT"
+                  echo "PROFILE_APK=${files[0]}" >> "$GITHUB_ENV"
+                  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+                  sudo udevadm control --reload-rules
+                  sudo udevadm trigger --name-match=kvm
+            - uses: reactivecircus/android-emulator-runner@v2
+              with:
+                  api-level: 34
+                  arch: x86_64
+                  target: google_apis
+                  profile: pixel_6
+                  cores: 3
+                  ram-size: 4096M
+                  disk-size: 4G
+                  disable-animations: true
+                  emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+                  script: python3 -I e2e/lib/runtime_profile.py run "$PROFILE_APK"
+            - uses: actions/upload-artifact@v7
+              if: always()
+              with:
+                  name: android-profile-${{ github.run_id }}
+                  path: runtime-results
+                  if-no-files-found: warn
+                  retention-days: 14
+
     # 在 Android 模拟器上装刚打出的 APK（默认 x86_64），跑 e2e/ 里的端到端测试（说明见 e2e/README.md）
     e2e:
         name: ${{ inputs.e2e_all_prelude == 'both' && format('Emulator E2E ({0})', matrix.prelude) || 'Emulator E2E' }}
         needs: [check-version, build-beta]
         if: >-
-            !cancelled() && needs.check-version.result == 'success' && inputs.e2e &&
+            !cancelled() && inputs.e2e_suite != 'runtime' && needs.check-version.result == 'success' && inputs.e2e &&
             (needs.build-beta.result == 'success' || inputs.e2e_apk_run_id != '')
         strategy:
             fail-fast: false
