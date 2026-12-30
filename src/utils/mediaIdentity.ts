@@ -4,7 +4,7 @@ export function isSameMediaItem(
     b: ICommon.IMediaBase | null | undefined,
 ) {
     // eslint-disable-next-line eqeqeq
-    return !!(a && b && a.id == b.id && a.platform === b.platform);
+    return !!(a && b && a.platform === b.platform && a.id == b.id);
 }
 
 export function getMediaUniqueKey(mediaItem: ICommon.IMediaBase) {

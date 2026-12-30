@@ -7,7 +7,12 @@ export function findMediaItem<T extends ICommon.IMediaBase>(
     if (!target) {
         return undefined;
     }
-    return items.find(item => isSameMediaItem(item, target));
+    for (const item of items) {
+        if (isSameMediaItem(item, target)) {
+            return item;
+        }
+    }
+    return undefined;
 }
 
 // Old plugins may return the number 1, which matches both "1" and "01".

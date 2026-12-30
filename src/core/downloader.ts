@@ -2726,9 +2726,9 @@ class Downloader extends EventEmitter<IEvents> implements IInjectable {
         }
         if (!Array.isArray(musicItems)) musicItems = [musicItems];
 
-        // 防止重复下载
+        // 同步筛选结束后才会写入任务，去重时直接查表。
         musicItems = filterQueueableDownloadItems(musicItems, {
-            activeTaskKeys: new Set(downloadTasks.keys()),
+            activeTaskKeys: downloadTasks,
             localMusicItems: LocalMusicSheet.getMusicList(),
             getKey: getMediaUniqueKey,
         });

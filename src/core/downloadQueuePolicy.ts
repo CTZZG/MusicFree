@@ -1,7 +1,7 @@
 import { createMediaLookup, findMediaItem } from "@/utils/mediaLookup";
 
 export interface DownloadQueuePolicyOptions {
-    activeTaskKeys: ReadonlySet<string>;
+    activeTaskKeys: Pick<ReadonlySet<string>, "has">;
     localMusicItems: readonly ICommon.IMediaBase[];
     getKey(musicItem: ICommon.IMediaBase): string;
 }
@@ -10,11 +10,13 @@ function queueableKey(
     musicItem: ICommon.IMediaBase,
     options: DownloadQueuePolicyOptions,
     findLocal: (item: ICommon.IMediaBase) => ICommon.IMediaBase | undefined,
+    acceptedKeys?: ReadonlySet<string>,
 ) {
     const key = options.getKey(musicItem);
-    return options.activeTaskKeys.has(key) || findLocal(musicItem)
-        ? undefined
-        : key;
+    if (acceptedKeys?.has(key) || options.activeTaskKeys.has(key)) {
+        return undefined;
+    }
+    return findLocal(musicItem) ? undefined : key;
 }
 
 export function shouldQueueDownloadTask<T extends ICommon.IMediaBase>(
@@ -33,8 +35,11 @@ export function filterQueueableDownloadItems<T extends ICommon.IMediaBase>(
     musicItems: readonly T[],
     options: DownloadQueuePolicyOptions,
 ) {
-    const activeTaskKeys = new Set(options.activeTaskKeys);
-    const batch = { ...options, activeTaskKeys };
+    if (musicItems.length <= 1) {
+        const item = musicItems[0];
+        return shouldQueueDownloadTask(item, options) ? [item] : [];
+    }
+    const acceptedKeys = new Set<string>();
     const findLocal = createMediaLookup(options.localMusicItems);
     const acceptedItems: T[] = [];
 
@@ -42,10 +47,10 @@ export function filterQueueableDownloadItems<T extends ICommon.IMediaBase>(
         if (!musicItem) {
             continue;
         }
-        const key = queueableKey(musicItem, batch, findLocal);
+        const key = queueableKey(musicItem, options, findLocal, acceptedKeys);
         if (key !== undefined) {
             acceptedItems.push(musicItem);
-            activeTaskKeys.add(key);
+            acceptedKeys.add(key);
         }
     }
 

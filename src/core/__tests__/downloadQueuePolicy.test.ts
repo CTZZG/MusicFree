@@ -119,3 +119,39 @@ it("uses each batch's current library and keeps the first eligible download", ()
     expect(queued[1]).toBe(fromElsewhere);
     expect(activeTaskKeys.size).toBe(1);
 });
+
+it("checks a single live task without enumerating the queue or reading local songs", () => {
+    const candidate = item("a");
+    const tasks = new Map([[getKey(candidate), { status: "pending" }]]);
+    const activeTaskKeys = {
+        has: (key: string) => tasks.has(key),
+        [Symbol.iterator]() {
+            throw new Error("unexpected full queue traversal");
+        },
+    };
+    const options = { activeTaskKeys, getKey, localMusicItems: [item("b")] };
+    const readLocal = jest.fn(() => "b");
+    Object.defineProperty(options.localMusicItems[0], "id", { get: readLocal });
+
+    expect(filterQueueableDownloadItems([candidate], options)).toEqual([]);
+    expect(readLocal).not.toHaveBeenCalled();
+    tasks.delete(getKey(candidate));
+    expect(filterQueueableDownloadItems([candidate], options)).toEqual([candidate]);
+    expect(readLocal).toHaveBeenCalled();
+});
+
+it("uses map keys and keeps accepted batch items out of the caller's task map", () => {
+    const active = item("a");
+    const first = item("a", "other");
+    const tasks = new Map([[getKey(active), "downloading"]]);
+    const keyOf = jest.fn(getKey);
+    const result = filterQueueableDownloadItems(
+        [active, first, { ...first }, item("b")],
+        { activeTaskKeys: tasks, getKey: keyOf, localMusicItems: [item("b")] },
+    );
+
+    expect(result).toEqual([first]);
+    expect(result[0]).toBe(first);
+    expect(keyOf).toHaveBeenCalledTimes(4);
+    expect(Array.from(tasks)).toEqual([[getKey(active), "downloading"]]);
+});
