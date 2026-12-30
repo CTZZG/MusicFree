@@ -185,3 +185,49 @@ describe("local artwork metadata helpers", () => {
         expect(stripEphemeralLocalArtwork(remote)).toBe(remote);
     });
 });
+
+it("cancels only the queued artwork request and keeps replacement order", async () => {
+    const calls: string[] = [];
+    const resolver = createLocalMusicArtworkResolver(async path => {
+        calls.push(path);
+        return "cover:" + path;
+    }, 1);
+    const first = resolver.resolve("a");
+    const obsolete = resolver.resolve(" b ");
+    const next = resolver.resolve("c");
+    resolver.invalidate("b");
+    const retry = resolver.resolve("b");
+    expect(resolver.resolve(" b ")).toBe(retry);
+    await expect(Promise.all([first, obsolete, next, retry])).resolves.toEqual(
+        ["cover:a", "", "cover:c", "cover:b"],
+    );
+    expect(calls).toEqual(["a", "c", "b"]);
+});
+
+it("does not start a native extraction invalidated before the worker runs", async () => {
+    const loader = jest.fn(async () => "stale");
+    const resolver = createLocalMusicArtworkResolver(loader);
+    const old = resolver.resolve("song");
+    resolver.invalidate("song");
+    await expect(old).resolves.toBe("");
+    expect(loader).not.toHaveBeenCalled();
+});
+
+it("keeps FIFO across removal, appends during a drain, and a fresh queue after clear", async () => {
+    const calls: string[] = [];
+    let late: Promise<string> | undefined;
+    const resolver = createLocalMusicArtworkResolver(async path => {
+        calls.push(path);
+        if (path === "b") {
+            resolver.invalidate("c");
+            late = resolver.resolve("after");
+        }
+        return path;
+    }, 1);
+    const results = await Promise.all(["a", "b", "c", "d"].map(resolver.resolve));
+    expect(results).toEqual(["a", "b", "", "d"]);
+    await expect(late).resolves.toBe("after");
+    resolver.clear();
+    await expect(resolver.resolve("fresh")).resolves.toBe("fresh");
+    expect(calls).toEqual(["a", "b", "d", "after", "fresh"]);
+});

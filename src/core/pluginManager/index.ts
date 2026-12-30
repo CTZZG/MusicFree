@@ -120,9 +120,10 @@ class PluginManager implements IPluginManager, IInjectable {
         getDefaultStore().set(pluginsAtom, plugins);
 
         // 清理缓存中已卸载的插件
+        const installedPaths = new Set(plugins.map(plugin => plugin.path));
         const cachedKeys = pluginCacheStore.getAllKeys();
         cachedKeys.forEach(key => {
-            if (!plugins.find(it => it.path === key)) {
+            if (!installedPaths.has(key)) {
                 pluginCacheStore.delete(key);
             }
         });
@@ -160,6 +161,7 @@ class PluginManager implements IPluginManager, IInjectable {
             // 加载插件
             const pluginsFileItems = await readDir(pathConst.pluginPath);
             const allPlugins: Array<Plugin> = [];
+            const loadedHashes = new Set<string>();
 
 
             for (let i = 0; i < pluginsFileItems.length; ++i) {
@@ -229,14 +231,12 @@ class PluginManager implements IPluginManager, IInjectable {
                         );
                     }
 
-                    const _pluginIndex = allPlugins.findIndex(
-                        p => p.hash === plugin.hash,
-                    );
-                    if (_pluginIndex !== -1) {
+                    if (loadedHashes.has(plugin.hash)) {
                         // 重复插件，直接忽略
                         continue;
                     }
                     if (plugin.state === PluginState.Mounted || isLazyLoad) {
+                        loadedHashes.add(plugin.hash);
                         allPlugins.push(plugin);
                         if (plugin.state === PluginState.Mounted) {
                             pluginMeta.setApprovedCapabilities(

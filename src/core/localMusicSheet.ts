@@ -49,7 +49,6 @@ import {
     normalizeLocalMusicMetadataCache,
     pruneLocalMusicMetadataCache,
     setLocalMusicCachedMetadata,
-    type ILocalMusicMetadataCache,
 } from "./localMusicMetadataCache";
 import type {
     ILocalMusicImportReport,
@@ -136,8 +135,6 @@ interface ILocalMusicRelocatePreview {
 const weakMatchDurationToleranceSeconds = 2;
 const localFileIdentityKey = "localFileIdentity";
 const localMetadataFallbackKey = "localMetadataFallback";
-let localMusicMetadataCache: ILocalMusicMetadataCache =
-    createEmptyLocalMusicMetadataCache();
 const unknownComparableValues = new Set([
     "unknown",
     "unknown song",
@@ -184,9 +181,6 @@ export async function setup() {
             .filter(item => typeof item === "string")
             .map(normalizeFolderPath)
         : [];
-    localMusicMetadataCache = normalizeLocalMusicMetadataCache(
-        await getStorage(StorageKeys.LocalMusicMetadataCache),
-    );
     localSheetStateMapper.notify();
     hiddenStateMapper.notify();
 }
@@ -866,6 +860,15 @@ async function readMusicMetas(
     token: string,
     onProgress?: LocalMusicScanProgressListener,
 ): Promise<ILocalMusicMetadataReadResult> {
+    // This derived index is only needed during a scan, never while opening the library.
+    const localMusicMetadataCache = candidates.length
+        ? normalizeLocalMusicMetadataCache(
+            await getStorage(StorageKeys.LocalMusicMetadataCache),
+        )
+        : createEmptyLocalMusicMetadataCache();
+    if (token !== importToken) {
+        throw new Error("Import Broken");
+    }
     const metas: Array<IBasicMeta | null> = Array(candidates.length).fill(null);
     const issues: ILocalMusicMetadataIssue[] = [];
     const uncached: Array<{

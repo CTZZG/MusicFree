@@ -39,16 +39,16 @@ export function createPathValueResolver<T>(
     }
 
     const cache = new Map<string, ICachedValue<T>>();
-    const generations = new Map<string, number>();
-    const inFlight = new Map<string, Promise<T>>();
-    const pending: Array<{
-        generation: number;
+    // Keep delivering to old callers, but only the current task can update the cache.
+    interface IPathTask {
         path: string;
+        promise: Promise<T>;
         resolve(value: T): void;
         reject(reason?: unknown): void;
-    }> = [];
+    }
+    const inFlight = new Map<string, IPathTask>();
+    const pending: IPathTask[] = [];
     let activeCount = 0;
-    let epoch = 0;
 
     function normalizePath(path: string) {
         return path.trim();
@@ -72,15 +72,11 @@ export function createPathValueResolver<T>(
     function drain() {
         while (activeCount < maxConcurrent && pending.length) {
             const task = pending.shift()!;
-            const taskEpoch = epoch;
             activeCount += 1;
             Promise.resolve()
                 .then(() => loader(task.path))
                 .then(value => {
-                    if (
-                        taskEpoch === epoch &&
-                        (generations.get(task.path) ?? 0) === task.generation
-                    ) {
+                    if (inFlight.get(task.path) === task) {
                         const ttlMs = Math.max(0, getTtlMs(value));
                         touch(task.path, {
                             value,
@@ -92,10 +88,7 @@ export function createPathValueResolver<T>(
                 }, task.reject)
                 .finally(() => {
                     activeCount -= 1;
-                    if (
-                        taskEpoch === epoch &&
-                        (generations.get(task.path) ?? 0) === task.generation
-                    ) {
+                    if (inFlight.get(task.path) === task) {
                         inFlight.delete(task.path);
                     }
                     drain();
@@ -121,21 +114,20 @@ export function createPathValueResolver<T>(
 
             const existingRequest = inFlight.get(normalizedPath);
             if (existingRequest) {
-                return existingRequest;
+                return existingRequest.promise;
             }
 
-            const generation = generations.get(normalizedPath) ?? 0;
-            const request = new Promise<T>((resolve, reject) => {
-                pending.push({
-                    generation,
-                    path: normalizedPath,
-                    resolve,
-                    reject,
-                });
-                drain();
+            let resolve!: (value: T) => void;
+            let reject!: (reason?: unknown) => void;
+            const promise = new Promise<T>((accept, fail) => {
+                resolve = accept;
+                reject = fail;
             });
-            inFlight.set(normalizedPath, request);
-            return request;
+            const task = { path: normalizedPath, promise, resolve, reject };
+            inFlight.set(normalizedPath, task);
+            pending.push(task);
+            drain();
+            return promise;
         },
         peek(path) {
             const normalizedPath = normalizePath(path);
@@ -156,17 +148,11 @@ export function createPathValueResolver<T>(
                 return;
             }
             cache.delete(normalizedPath);
-            generations.set(
-                normalizedPath,
-                (generations.get(normalizedPath) ?? 0) + 1,
-            );
             inFlight.delete(normalizedPath);
         },
         clear() {
-            epoch += 1;
             cache.clear();
             inFlight.clear();
-            generations.clear();
         },
     };
 }

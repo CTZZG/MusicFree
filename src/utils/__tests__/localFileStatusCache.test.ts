@@ -92,3 +92,22 @@ describe("createPathValueResolver", () => {
         expect(resolver.peek("c")).toBe("c");
     });
 });
+
+it.each(["clear", "invalidate"])("keeps the replacement result if old work settles last after %s", async action => {
+    const complete: Array<(value: boolean) => void> = [];
+    const resolver = createPathValueResolver(() =>
+        new Promise<boolean>(resolve => complete.push(resolve)),
+    );
+    const first = resolver.resolve("song");
+    if (action === "clear") resolver.clear();
+    else resolver.invalidate(" song ");
+    const second = resolver.resolve("song");
+    await Promise.resolve();
+    complete[1](true);
+    await expect(second).resolves.toBe(true);
+    complete[0](false);
+    await expect(first).resolves.toBe(false);
+    expect(resolver.peek("song")).toBe(true);
+    await expect(resolver.resolve("song")).resolves.toBe(true);
+    expect(complete).toHaveLength(2);
+});

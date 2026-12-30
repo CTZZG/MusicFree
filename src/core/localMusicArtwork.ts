@@ -29,18 +29,23 @@ export function createLocalMusicArtworkResolver(
     const successTtlMs = options.successTtlMs ?? Number.POSITIVE_INFINITY;
     const now = options.now ?? Date.now;
     const cache = new Map<string, { artwork: string; expiresAt: number }>();
-    const inFlight = new Map<string, Promise<string>>();
-    const generations = new Map<string, number>();
     interface IArtworkTask {
         localPath: string;
-        generation: number;
-        cancelled: boolean;
+        promise: Promise<string>;
         settle(value: string): void;
     }
-    const pending: IArtworkTask[] = [];
-    const activeTasks = new Set<IArtworkTask>();
+    // Only the live task owns its key. Invalidating an unseen path retains nothing.
+    const inFlight = new Map<string, IArtworkTask>();
+    const pending = new Set<IArtworkTask>();
     let activeCount = 0;
-    let epoch = 0;
+    // A live iterator skips cancellations and sees new arrivals in FIFO order.
+    // Restarting at the beginning on every completion rescans deleted slots.
+    let cursor: ReturnType<typeof pending.values> | undefined;
+
+    function removePending(task: IArtworkTask) {
+        pending.delete(task);
+        if (!pending.size) cursor = undefined;
+    }
 
     function trimCache() {
         while (cache.size > maxEntries) {
@@ -53,45 +58,33 @@ export function createLocalMusicArtworkResolver(
     }
 
     function drain() {
-        while (activeCount < maxConcurrent && pending.length) {
-            const task = pending.shift()!;
-            const taskEpoch = epoch;
+        while (activeCount < maxConcurrent && pending.size) {
+            cursor ??= pending.values();
+            const task = cursor.next().value!;
+            removePending(task);
+            const { localPath } = task;
             activeCount += 1;
-            activeTasks.add(task);
             Promise.resolve()
-                .then(() => loader(task.localPath))
+                .then(() => inFlight.get(localPath) === task ? loader(localPath) : "")
                 .then(
                     artwork =>
                         typeof artwork === "string" ? artwork.trim() : "",
                     () => "",
                 )
                 .then(artwork => {
-                    if (
-                        !task.cancelled &&
-                        taskEpoch === epoch &&
-                        (generations.get(task.localPath) ?? 0) ===
-                            task.generation
-                    ) {
-                        cache.delete(task.localPath);
-                        cache.set(task.localPath, {
-                            artwork,
-                            expiresAt:
-                                now() +
-                                (artwork ? successTtlMs : failureTtlMs),
-                        });
-                        trimCache();
-                    }
-                    task.settle(task.cancelled ? "" : artwork);
+                    if (inFlight.get(localPath) !== task) return;
+                    cache.delete(localPath);
+                    cache.set(localPath, {
+                        artwork,
+                        expiresAt: now() + (artwork ? successTtlMs : failureTtlMs),
+                    });
+                    trimCache();
+                    task.settle(artwork);
                 })
                 .finally(() => {
-                    activeTasks.delete(task);
                     activeCount -= 1;
-                    if (
-                        taskEpoch === epoch &&
-                        (generations.get(task.localPath) ?? 0) ===
-                            task.generation
-                    ) {
-                        inFlight.delete(task.localPath);
+                    if (inFlight.get(localPath) === task) {
+                        inFlight.delete(localPath);
                     }
                     drain();
                 });
@@ -115,65 +108,34 @@ export function createLocalMusicArtworkResolver(
             }
             const existingRequest = inFlight.get(normalizedPath);
             if (existingRequest) {
-                return existingRequest;
+                return existingRequest.promise;
             }
 
-            const request = new Promise<string>(resolve => {
-                const task: IArtworkTask = {
-                    localPath: normalizedPath,
-                    generation: generations.get(normalizedPath) ?? 0,
-                    cancelled: false,
-                    settle(value) {
-                        if (task.cancelled && value !== "") {
-                            return;
-                        }
-                        resolve(value);
-                    },
-                };
-                pending.push(task);
-                drain();
+            let settle!: (value: string) => void;
+            const promise = new Promise<string>(resolve => {
+                settle = resolve;
             });
-            inFlight.set(normalizedPath, request);
-            return request;
+            const task = { localPath: normalizedPath, promise, settle };
+            inFlight.set(normalizedPath, task);
+            pending.add(task);
+            drain();
+            return promise;
         },
         clear() {
-            epoch += 1;
             cache.clear();
+            for (const task of inFlight.values()) task.settle("");
             inFlight.clear();
-            generations.clear();
-            for (const task of pending.splice(0)) {
-                task.cancelled = true;
-                task.settle("");
-            }
-            for (const task of activeTasks) {
-                task.cancelled = true;
-                task.settle("");
-            }
+            pending.clear();
+            cursor = undefined;
         },
         invalidate(localPath) {
-            const normalizedPath = localPath.trim();
-            if (!normalizedPath) {
-                return;
-            }
-            cache.delete(normalizedPath);
-            inFlight.delete(normalizedPath);
-            generations.set(
-                normalizedPath,
-                (generations.get(normalizedPath) ?? 0) + 1,
-            );
-            for (let index = pending.length - 1; index >= 0; index--) {
-                const task = pending[index];
-                if (task.localPath === normalizedPath) {
-                    pending.splice(index, 1);
-                    task.cancelled = true;
-                    task.settle("");
-                }
-            }
-            for (const task of activeTasks) {
-                if (task.localPath === normalizedPath) {
-                    task.cancelled = true;
-                    task.settle("");
-                }
+            const key = localPath.trim();
+            cache.delete(key);
+            const task = inFlight.get(key);
+            if (task) {
+                inFlight.delete(key);
+                removePending(task);
+                task.settle("");
             }
         },
     };

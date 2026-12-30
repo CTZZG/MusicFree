@@ -447,3 +447,56 @@ describe("local library snapshot and scan boundaries", () => {
         expect(entries("Ambiguous")).toHaveLength(3);
     });
 });
+
+it("defers the metadata index until a non-empty scan and reuses it across startups", async () => {
+    const { getStorage } = require("@/utils/storage");
+    const { StorageKeys } = require("@/constants/commonConst");
+    const { getMediaMeta } = require("@/native/mp3Util").default;
+    getStorage.mockClear();
+    getMediaMeta.mockClear();
+    await LocalMusicSheet.setup();
+    await LocalMusicSheet.importAndroidMediaStore();
+    expect(getStorage).not.toHaveBeenCalledWith(StorageKeys.LocalMusicMetadataCache);
+    mockMediaStore = [audioFile(mediaUri(711), "Cached")];
+    await LocalMusicSheet.importAndroidMediaStore();
+    expect(getStorage).toHaveBeenCalledWith(StorageKeys.LocalMusicMetadataCache);
+    expect(getMediaMeta).toHaveBeenCalledTimes(1);
+    getStorage.mockClear();
+    await LocalMusicSheet.setup();
+    expect(getStorage).not.toHaveBeenCalledWith(StorageKeys.LocalMusicMetadataCache);
+    const repeat = await LocalMusicSheet.importAndroidMediaStore();
+    expect(repeat.cachedMetadataCount).toBe(1);
+    expect(getMediaMeta).toHaveBeenCalledTimes(1);
+});
+
+it("does not start native metadata work if the scan was canceled while loading the index", async () => {
+    const { getStorage } = require("@/utils/storage");
+    const { getMediaMeta } = require("@/native/mp3Util").default;
+    const { StorageKeys } = require("@/constants/commonConst");
+    const original = getStorage.getMockImplementation();
+    let release!: (value: null) => void;
+    let started!: () => void;
+    const waiting = new Promise<void>(resolve => {
+        started = resolve;
+    });
+    getStorage.mockImplementation((key: string) => {
+        if (key !== StorageKeys.LocalMusicMetadataCache) return original(key);
+        started();
+        return new Promise(resolve => {
+            release = resolve;
+        });
+    });
+    getMediaMeta.mockClear();
+    try {
+        mockMediaStore = [audioFile(mediaUri(712), "Canceled")];
+        const scan = LocalMusicSheet.importAndroidMediaStore();
+        await waiting;
+        LocalMusicSheet.cancelImportLocal();
+        release(null);
+        await expect(scan).rejects.toThrow("Import Broken");
+        expect(getMediaMeta).not.toHaveBeenCalled();
+        expect(entries("Canceled")).toHaveLength(0);
+    } finally {
+        getStorage.mockImplementation(original);
+    }
+});
