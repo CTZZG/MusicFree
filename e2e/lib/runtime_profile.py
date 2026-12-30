@@ -324,6 +324,25 @@ def background(pid):
     check(not problem, problem)
 
 
+def switch_burst(pid, number):
+    suffix = "" if number == 0 else f"-{number + 1}"
+    adb("logcat", "-c")
+    shell("; ".join(f"log -t RuntimeProbe next-{i}; input keyevent KEYCODE_MEDIA_NEXT; sleep 0.75"
+                    for i in range(6)))
+    time.sleep(6)
+    log = marker_log()
+    (OUT / f"skip-markers{suffix}.txt").write_text("\n".join(
+        line for line in log.splitlines() if "MusicFreePerf" in line or "RuntimeProbe" in line))
+    results = dict(skip=rapid_switch(log), afterSkip=session())
+    save(f"burst{suffix}.json", results)
+    shot("after-skip" + suffix)
+    mem("after-skip" + suffix, pid)
+    expected = f"Perf {1 + (number + 1)*6:03d}"
+    check(results["afterSkip"].get("state") == "PLAYING" and
+          results["afterSkip"].get("title") == expected, "Unexpected track after six skips")
+    return results
+
+
 def require_fresh_emulator():
     check(shell("getprop ro.kernel.qemu") == "1" and shell("getprop ro.build.version.sdk") == "34",
           "Requires disposable API 34 emulator")
@@ -331,12 +350,13 @@ def require_fresh_emulator():
     check(shell("test ! -e /sdcard/Music/PerfBench && echo clean") == "clean", "Existing music fixtures")
 
 
-def run(apk):
+def run(apk, *, compare=False, push=True):
     adb("root")
     adb("wait-for-device")
     shell("settings put global hide_error_dialogs 1; svc power stayon true; wm dismiss-keyguard")
     check("Success" in adb("install", "-g", str(apk), timeout=100), "APK installation failed")
-    adb("push", str(TRACKS), "/sdcard/Music/PerfBench", timeout=120)
+    if push:
+        adb("push", str(TRACKS), "/sdcard/Music/PerfBench", timeout=120)
     query = ("content query --uri content://media/external/audio/media --projection _id:_data "
              "--where \"_data LIKE '/storage/emulated/0/Music/PerfBench/%'\"")
     def ready():
@@ -378,25 +398,51 @@ def run(apk):
     summary["local"] = tap_song(1, second)
     mem("playing", pid)
     shot("playing")
-    adb("logcat", "-c")
-    shell("; ".join(f"log -t RuntimeProbe next-{i}; input keyevent KEYCODE_MEDIA_NEXT; sleep 0.75"
-                    for i in range(6)))
-    time.sleep(6)
-    log = marker_log()
-    (OUT / "skip-markers.txt").write_text("\n".join(
-        line for line in log.splitlines() if "MusicFreePerf" in line or "RuntimeProbe" in line))
-    summary["skip"] = rapid_switch(log)
-    summary["afterSkip"] = session()
+    summary.update(switch_burst(pid, 0))
     save("summary.json", summary)
-    shot("after-skip")
-    mem("after-skip", pid)
-    check(summary["afterSkip"].get("state") == "PLAYING" and
-          summary["afterSkip"].get("title") == "Perf 007", "Unexpected track after six skips")
+    if compare:
+        summary["moreBursts"] = [switch_burst(pid, i) for i in (1, 2)]
+        summary["comparisonComplete"] = True
+        save("summary.json", summary)
+        return
     summary["long"] = tap_song(0, long_point)
     save("summary.json", summary)
     background(pid)
     summary["complete"] = True
     save("summary.json", summary)
+
+
+def compare_on_device(candidate, baseline):
+    global OUT
+    require_fresh_emulator()
+    # Only remove the two installs made here. Reuse the exact same MediaStore
+    # entries across all three passes. A partial comparison stays incomplete.
+    metadata = (baseline.parent / "android-build-info.txt").read_text()
+    commits = re.findall(r"^Commit: ([a-f0-9]{40})$", metadata, re.M)
+    check(len(commits) == 1, "Missing baseline commit")
+    original = verify_apk(baseline, commits[0])
+    build = json.loads((OUT / "apk.json").read_text())
+    check(verify_apk(candidate, build["commit"]) == build, "Candidate APK changed")
+    check(build["commit"] != original["commit"] and build["sha256"] != original["sha256"],
+          "Identical comparison inputs")
+    root = OUT
+    fixtures = json.loads((root / "fixture.json").read_text())
+    try:
+        for i, (label, path, info) in enumerate([
+            ("before", baseline, original), ("candidate", candidate, build),
+            ("after", baseline, original),
+        ]):
+            OUT = root / label
+            OUT.mkdir()
+            save("apk.json", info)
+            save("fixture.json", fixtures)
+            run(path, compare=True, push=i == 0)
+            if i < 2:
+                check("Success" in adb("uninstall", PKG, timeout=60), "Cannot remove test install")
+                check(not shell("pm list packages " + PKG), "Test install still present")
+    finally:
+        OUT = root
+    save("comparison.json", dict(complete=True, baseline=original, candidate=build))
 
 
 if __name__ == "__main__":
@@ -406,7 +452,10 @@ if __name__ == "__main__":
     elif sys.argv[1] == "run":
         require_fresh_emulator()
         try:
-            run(Path(sys.argv[2]))
+            if len(sys.argv) > 3 and sys.argv[3]:
+                compare_on_device(Path(sys.argv[2]), Path(sys.argv[3]))
+            else:
+                run(Path(sys.argv[2]))
         except Exception:
             shot("failure")
             save("last-screen.json", nodes())

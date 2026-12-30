@@ -22,7 +22,7 @@ on:
                 default: ''
                 type: string
             perf_baseline_apk_run_id:
-                description: '仅perf诊断：复用另一运行的旧APK，在同一模拟器按旧/新/旧测冷启动；不重新打包'
+                description: '复用旧包在同一模拟器按旧/新/旧对照。perf 测冷启动，runtime 测冷启动、滑动和快切歌，均不打包'
                 required: false
                 default: ''
                 type: string
@@ -398,9 +398,11 @@ jobs:
               env:
                   COMMIT: ${{ inputs.build_ref }}
                   RUN: ${{ inputs.e2e_apk_run_id }}
+                  BASE: ${{ inputs.perf_baseline_apk_run_id }}
                   API: ${{ inputs.e2e_android }}
               run: |
                   [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$RUN" =~ ^[0-9]+$ && "$API" == 14 ]]
+                  [[ -z "$BASE" || ( "$BASE" =~ ^[0-9]+$ && "$BASE" != "$RUN" ) ]]
                   python3 -I e2e/lib/runtime_profile_test.py
             - uses: actions/download-artifact@v8
               with:
@@ -409,8 +411,18 @@ jobs:
                   merge-multiple: true
                   run-id: ${{ inputs.e2e_apk_run_id }}
                   github-token: ${{ github.token }}
+            - name: Download reference APK for the same-emulator comparison
+              if: inputs.perf_baseline_apk_run_id != ''
+              uses: actions/download-artifact@v8
+              with:
+                  pattern: '{beta-apks-*,MusicFree-Android-*}'
+                  path: profile-baseline
+                  merge-multiple: true
+                  run-id: ${{ inputs.perf_baseline_apk_run_id }}
+                  github-token: ${{ github.token }}
             - name: Check the APK and prepare local tracks
               env:
+                  BASE: ${{ inputs.perf_baseline_apk_run_id }}
                   COMMIT: ${{ inputs.build_ref }}
               run: |
                   set -euo pipefail
@@ -424,6 +436,13 @@ jobs:
                   mkdir runtime-results
                   python3 -I e2e/lib/runtime_profile.py prepare "${files[0]}" "$COMMIT"
                   echo "PROFILE_APK=${files[0]}" >> "$GITHUB_ENV"
+                  if [[ -n "$BASE" ]]; then
+                    versions=(profile-baseline/*-app-x86_64-release.apk)
+                    [[ ${#versions[@]} == 1 ]]
+                    echo "PROFILE_BASE=${versions[0]}" >> "$GITHUB_ENV"
+                  else
+                    echo "PROFILE_BASE=" >> "$GITHUB_ENV"
+                  fi
                   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
                   sudo udevadm control --reload-rules
                   sudo udevadm trigger --name-match=kvm
@@ -438,7 +457,7 @@ jobs:
                   disk-size: 4G
                   disable-animations: true
                   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
-                  script: python3 -I e2e/lib/runtime_profile.py run "$PROFILE_APK"
+                  script: python3 -I e2e/lib/runtime_profile.py run "$PROFILE_APK" "$PROFILE_BASE"
             - uses: actions/upload-artifact@v7
               if: always()
               with:

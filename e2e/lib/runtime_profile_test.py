@@ -30,6 +30,49 @@ class ProfileTest(unittest.TestCase):
             with patch.object(profile, "shell", side_effect=answers), self.assertRaises(ValueError):
                 profile.require_fresh_emulator()
 
+    def test_compare_stops_before_overwriting_an_existing_app(self):
+        with patch.object(profile, "shell", side_effect=["1", "34", "package:" + profile.PKG]), \
+                patch.object(profile, "adb") as adb, self.assertRaises(ValueError):
+            profile.compare_on_device(Path("one"), Path("two"))
+        adb.assert_not_called()
+
+    def test_compare_order_fail_closed_and_no_mixed_results(self):
+        for situation in ("success", "second-fails", "same-source"):
+            with self.subTest(situation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                def make(name, letter):
+                    folder = root / name
+                    folder.mkdir()
+                    apk = folder / "MusicFree-a-app-x86_64-release.apk"
+                    apk.write_bytes(letter.encode())
+                    digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+                    (folder / "android-build-info.txt").write_text("Commit: " + letter*40 + "\n")
+                    (folder / "SHA256SUMS.txt").write_text(digest + "  " + apk.name + "\n")
+                    return apk
+                candidate = make("new", "a")
+                baseline = make("ref", "a" if situation == "same-source" else "b")
+                with patch.object(profile, "OUT", root), patch.object(profile, "shell", side_effect=[
+                    "1", "34", "", "clean", "", "",
+                ]), patch.object(profile, "adb", return_value="Success") as adb, \
+                        patch.object(profile, "run") as run:
+                    profile.save("apk.json", profile.verify_apk(candidate, "a"*40))
+                    profile.save("fixture.json", {"track": "sha"})
+                    if situation == "success":
+                        profile.compare_on_device(candidate, baseline)
+                        self.assertTrue((root / "comparison.json").exists())
+                        self.assertEqual([c.args[0] for c in run.call_args_list], [baseline, candidate, baseline])
+                        self.assertEqual([c.kwargs["push"] for c in run.call_args_list], [True, False, False])
+                        self.assertTrue(all(c.kwargs["compare"] for c in run.call_args_list))
+                        self.assertEqual(adb.call_count, 2)
+                        self.assertTrue(all(c.args == ("uninstall", profile.PKG) for c in adb.call_args_list))
+                    else:
+                        run.side_effect = [None, ValueError("failed")]
+                        with self.assertRaises(ValueError):
+                            profile.compare_on_device(candidate, baseline)
+                        self.assertFalse((root / "comparison.json").exists())
+                        self.assertEqual(adb.call_count, 1 if situation == "second-fails" else 0)
+                    self.assertEqual(profile.OUT, root)
+
     def test_app_bounds(self):
         xml = ('<hierarchy><node package="other" text="资料库" bounds="[1,1][10,30]"/>'
                '<node package="fun.upup.musicfree" content-desc="Perf 001, Perf Artist" '
