@@ -205,7 +205,10 @@
   两者都只写用户看得到的变化，写法、模板和发版后只改说明的做法见 `docs/release-notes-guide.md`，
   `src/utils/__tests__/releaseNotesPolicy.test.ts` 检查当前版本。验证过程写进 PR 说明，提交、构建时间和签名在附件
   `android-build-info.txt` 和构建日志里。
-- `brace-expansion` 通过 `overrides` 固定为 5.0.12，`patches/brace-expansion+5.0.12.patch` 让旧版 minimatch 仍能把它当函数调用；升级版本时需要同时重新生成补丁。
+- `brace-expansion` 通过 `overrides` 固定为 5.0.12。`patches/brace-expansion+5.0.12.patch` 为旧版 minimatch 保留 CommonJS 可调用入口和 ESM 默认导出，两种入口都调用 v5 的 `expand`。
+- 插件的 HTML 解析使用 Cheerio。安全更新将 `parse5` 固定在 8.1.1、`domutils` 固定在 4.1.2。
+  `patches/domutils+4.1.2.patch` 从 domhandler 重新导出节点判断函数，并提供 `findOneChild`，以兼容 css-select 5 和 cheerio-select 2。
+  Jest 需转换这部分 ESM 依赖。升级或移除补丁时，用 `npm ci` 后的 `node --test generator/lib/pluginHtmlCompatibility.test.mjs` 检查 HTML、XML 和 WebDAV 目录解析，同时运行插件测试和 Android 打包。
 - `patches/react-native+0.85.3.patch` 让所有 ScrollView（含 FlatList、SectionList、FlashList 和手势库的 ScrollView）在 Android 上默认 `overScrollMode="never"`。越界拉伸、回弹还没结束时，原生 ScrollView 会把下一次按下当成「停住回弹」拦掉，滚到底后第一下点不动。个别页面需要回弹时显式传 `overScrollMode`。`TabView` 不经过 ScrollView，在各处单独设置。升级 React Native 时需要重新生成补丁，`npm run verify` 会在补丁打不上时失败。
 - `patches/react-native-reanimated+4.4.0.patch`：Reanimated 4.4 在动画停下后每 0.5 秒把最终样式同步回 React（`settledProps`），
   但它先删掉 2 秒前的记录、再取要同步的值。动画刚停下时如果切到了后台、锁屏，或者 JS 忙了一两秒，最终值在同步之前就被删掉，

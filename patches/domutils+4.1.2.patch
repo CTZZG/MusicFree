@@ -1,0 +1,20 @@
+diff --git a/node_modules/domutils/dist/index.js b/node_modules/domutils/dist/index.js
+--- a/node_modules/domutils/dist/index.js
++++ b/node_modules/domutils/dist/index.js
+@@ -1,3 +1,6 @@
++// Keep the adapter surface expected by css-select 5 and cheerio-select 2.
++export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from "domhandler";
++export function findOneChild(test, nodes) { return nodes.find(test); }
+ export * from "./feeds.js";
+ export * from "./helpers.js";
+ export * from "./legacy.js";
+diff --git a/node_modules/domutils/dist/index.d.ts b/node_modules/domutils/dist/index.d.ts
+--- a/node_modules/domutils/dist/index.d.ts
++++ b/node_modules/domutils/dist/index.d.ts
+@@ -1,3 +1,6 @@
++// Keep the adapter surface expected by css-select 5 and cheerio-select 2.
++export { isTag, isCDATA, isText, isComment, isDocument, hasChildren } from "domhandler";
++export declare function findOneChild<T>(test: (node: T) => boolean, nodes: readonly T[]): T | undefined;
+ export * from "./feeds.js";
+ export * from "./helpers.js";
+ export * from "./legacy.js";
