@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import Icon, { IIconName } from "@/components/base/icon";
@@ -22,8 +22,10 @@ import Toast from "@/utils/toast";
 import Color from "color";
 import shuffle from "@/utils/shuffle";
 import { useShortcutCardStyle } from "@/components/base/shortcutPageSurface";
+import { watchLocalFileChecks, type FileStatuses } from "./localFileChecks";
 
-type LocalMusicFileStatus = "exists" | "missing" | "unknown" | "unavailable";
+const emptyFileStatuses: FileStatuses = {};
+
 type LocalMusicSortMode = "default" | "title" | "artist" | "album" | "folder";
 type LocalMusicViewMode =
     | "songs"
@@ -52,34 +54,25 @@ function normalizeLocalMusicFsPath(filePath: string) {
     }
 }
 
-async function resolveLocalMusicFileStatus(
-    musicItem: IMusic.IMusicItem,
-): Promise<LocalMusicFileStatus> {
-    const localPath = getLocalPath(musicItem);
-    if (!localPath) {
-        return "unavailable";
-    }
-    if (localPath.startsWith("content://")) {
-        return "unknown";
-    }
-    const fsPath = normalizeLocalMusicFsPath(localPath);
-    const fileExists = await localFileExistsResolver.resolve(fsPath);
-    return fileExists ? "exists" : "missing";
-}
-
 function getLocalMusicFileStatus(
     musicItem: IMusic.IMusicItem,
-    fileStatusMap: Record<string, LocalMusicFileStatus>,
+    fileStatusMap: FileStatuses,
 ) {
     const key = getMediaUniqueKey(musicItem);
     return fileStatusMap[key] ?? "unknown";
 }
 
+const comparisonOptions = { numeric: true, sensitivity: "base" } as const;
+let localCollator: Intl.Collator | undefined;
+
 function compareLocalMusicText(left?: string | null, right?: string | null) {
-    return `${left ?? ""}`.localeCompare(`${right ?? ""}`, "zh-Hans-CN", {
-        numeric: true,
-        sensitivity: "base",
-    });
+    const a = String(left ?? "");
+    const b = String(right ?? "");
+    if (typeof Intl === "undefined" || !Intl.Collator) {
+        return a.localeCompare(b, "zh-Hans-CN", comparisonOptions);
+    }
+    localCollator ??= new Intl.Collator("zh-Hans-CN", comparisonOptions);
+    return localCollator.compare(a, b);
 }
 
 function sortLocalMusicItems(
@@ -172,10 +165,6 @@ export default function LocalMusicList() {
     const [albumFilter, setAlbumFilter] = useState<string>("all");
     const [folderFilter, setFolderFilter] = useState<string>("all");
     const [sortMode, setSortMode] = useState<LocalMusicSortMode>("title");
-    const [fileStatusMap, setFileStatusMap] = useState<
-        Record<string, LocalMusicFileStatus>
-    >({});
-    const fileStatusGeneration = useRef(0);
     const fileStatusEntries = useMemo(
         () =>
             musicList.map(musicItem => {
@@ -184,17 +173,16 @@ export default function LocalMusicList() {
                 const fsPath = localPath
                     ? normalizeLocalMusicFsPath(localPath)
                     : null;
-                return { key, fsPath, musicItem };
+                return { key, fsPath };
             }),
         [musicList],
     );
-    const fileStatusSignature = useMemo(
-        () =>
-            fileStatusEntries
-                .map(entry => `${entry.key}\u0000${entry.fsPath ?? ""}`)
-                .join("\u0001"),
-        [fileStatusEntries],
-    );
+    const [fileChecks, setFileChecks] = useState<{
+        entries: typeof fileStatusEntries;
+        statuses: FileStatuses;
+    }>();
+    const fileStatusMap = fileChecks?.entries === fileStatusEntries
+        ? fileChecks.statuses : emptyFileStatuses;
 
     const visibleMusicList = useMemo(
         () => musicList.filter(musicItem => !LocalMusicSheet.isHiddenMusic(musicItem)),
@@ -444,50 +432,11 @@ export default function LocalMusicList() {
         viewMode !== "songs" ||
         fileStatusStats.missing > 0;
 
-    useEffect(() => {
-        const generation = ++fileStatusGeneration.current;
-        const initialStatusMap: Record<string, LocalMusicFileStatus> = {};
-
-        fileStatusEntries.forEach(({ key, fsPath }) => {
-            if (!fsPath) {
-                initialStatusMap[key] = "unavailable";
-            } else if (fsPath.startsWith("content://")) {
-                initialStatusMap[key] = "unknown";
-            } else {
-                const cached = localFileExistsResolver.peek(fsPath);
-                initialStatusMap[key] = cached === undefined
-                    ? "unknown"
-                    : cached ? "exists" : "missing";
-            }
-        });
-        setFileStatusMap(prev => {
-            const next = { ...initialStatusMap };
-            Object.keys(next).forEach(key => {
-                if (prev[key]) {
-                    next[key] = prev[key];
-                }
-            });
-            return next;
-        });
-
-        fileStatusEntries.forEach(({ key, fsPath, musicItem }) => {
-            if (!fsPath || fsPath.startsWith("content://")) {
-                return;
-            }
-            resolveLocalMusicFileStatus(musicItem).then(status => {
-                if (fileStatusGeneration.current !== generation) {
-                    return;
-                }
-                setFileStatusMap(prev =>
-                    prev[key] === status ? prev : { ...prev, [key]: status },
-                );
-            });
-        });
-
-        return () => {
-            fileStatusGeneration.current += 1;
-        };
-    }, [fileStatusEntries, fileStatusSignature]);
+    useEffect(() => watchLocalFileChecks(
+        fileStatusEntries,
+        localFileExistsResolver,
+        statuses => setFileChecks({ entries: fileStatusEntries, statuses }),
+    ), [fileStatusEntries]);
 
     function selectViewMode(nextViewMode: LocalMusicViewMode) {
         setViewMode(nextViewMode);

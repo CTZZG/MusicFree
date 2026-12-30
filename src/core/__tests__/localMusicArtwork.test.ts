@@ -231,3 +231,52 @@ it("keeps FIFO across removal, appends during a drain, and a fresh queue after c
     await expect(resolver.resolve("fresh")).resolves.toBe("fresh");
     expect(calls).toEqual(["a", "b", "d", "after", "fresh"]);
 });
+
+it("shares visible covers and makes each release idempotent", async () => {
+    const calls: string[] = [];
+    const resolver = createLocalMusicArtworkResolver(async path => {
+        calls.push(path);
+        return path;
+    }, 1);
+    const first = resolver.acquireForRow("a");
+    const same = resolver.acquireForRow(" a ");
+    const gone = resolver.acquireForRow("b");
+    first.release();
+    first.release();
+    gone.release();
+    await expect(Promise.all([first.promise, same.promise, gone.promise])).resolves.toEqual(["a", "a", ""]);
+    expect(calls).toEqual(["a"]);
+    same.release();
+    await expect(resolver.resolve("a")).resolves.toBe("a");
+    expect(calls).toEqual(["a"]);
+});
+
+it("promotes a queued player request once and keeps FIFO inside both groups", async () => {
+    const calls: string[] = [];
+    const resolver = createLocalMusicArtworkResolver(async path => {
+        calls.push(path);
+        return path;
+    }, 1);
+    const visible = ["busy", "a", "b", "c"].map(resolver.acquireForRow);
+    const b = resolver.resolve("b");
+    expect(resolver.resolve("busy")).toBe(visible[0].promise);
+    expect(b).toBe(visible[2].promise);
+    visible[2].release();
+    await Promise.all([b, resolver.resolve("extra"), ...visible.map(item => item.promise)]);
+    expect(calls).toEqual(["busy", "b", "extra", "a", "c"]);
+});
+
+it("cannot cancel a replacement from an old row or duplicate a running read", async () => {
+    const loader = jest.fn(async (path: string) => path);
+    const resolver = createLocalMusicArtworkResolver(loader);
+    const old = resolver.acquireForRow("a");
+    resolver.invalidate("a");
+    const fresh = resolver.acquireForRow("a");
+    old.release();
+    await Promise.resolve();
+    fresh.release();
+    const shared = resolver.acquireForRow("a");
+    expect(shared.promise).toBe(fresh.promise);
+    await expect(Promise.all([old.promise, shared.promise])).resolves.toEqual(["", "a"]);
+    expect(loader).toHaveBeenCalledTimes(1);
+});

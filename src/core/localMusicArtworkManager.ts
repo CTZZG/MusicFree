@@ -28,6 +28,11 @@ const localMusicArtworkResolver = createLocalMusicArtworkResolver(localPath =>
     Mp3Util.getMediaCoverImg(localPath),
 );
 
+export function acquireRowArtwork(localPath: string) {
+    if (!localPath || isRemoteMediaUrl(localPath)) return;
+    return localMusicArtworkResolver.acquireForRow(normalizeLocalArtworkPath(localPath));
+}
+
 export function resolveLocalMusicArtworkPath(localPath?: string | null) {
     if (!localPath || isRemoteMediaUrl(localPath)) {
         return Promise.resolve("");

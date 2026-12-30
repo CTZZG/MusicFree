@@ -4,6 +4,7 @@ type LocalMusicArtworkLoader = (
 
 export interface ILocalMusicArtworkResolver {
     resolve(localPath: string): Promise<string>;
+    acquireForRow(localPath: string): { promise: Promise<string>; release(): void };
     clear(): void;
     invalidate(localPath: string): void;
 }
@@ -31,21 +32,45 @@ export function createLocalMusicArtworkResolver(
     const cache = new Map<string, { artwork: string; expiresAt: number }>();
     interface IArtworkTask {
         localPath: string;
+        rows: number;
+        pinned: boolean;
+        started: boolean;
         promise: Promise<string>;
         settle(value: string): void;
     }
     // Only the live task owns its key. Invalidating an unseen path retains nothing.
     const inFlight = new Map<string, IArtworkTask>();
-    const pending = new Set<IArtworkTask>();
-    let activeCount = 0;
-    // A live iterator skips cancellations and sees new arrivals in FIFO order.
-    // Restarting at the beginning on every completion rescans deleted slots.
-    let cursor: ReturnType<typeof pending.values> | undefined;
-
-    function removePending(task: IArtworkTask) {
-        pending.delete(task);
-        if (!pending.size) cursor = undefined;
+    // Visible rows are speculative. Playback and explicit consumers must
+    // not wait for an entire screen of thumbnails after a fast scroll.
+    function createQueue() {
+        const tasks = new Set<IArtworkTask>();
+        let cursor: ReturnType<typeof tasks.values> | undefined;
+        function remove(task: IArtworkTask) {
+            const removed = tasks.delete(task);
+            if (!tasks.size) cursor = undefined;
+            return removed;
+        }
+        return {
+            add(task: IArtworkTask) {
+                tasks.add(task);
+            },
+            remove,
+            take() {
+                if (!tasks.size) return;
+                cursor ??= tasks.values();
+                const task = cursor.next().value!;
+                remove(task);
+                return task;
+            },
+            clear() {
+                tasks.clear();
+                cursor = undefined;
+            },
+        };
     }
+    let activeCount = 0;
+    const primary = createQueue();
+    const rows = createQueue();
 
     function trimCache() {
         while (cache.size > maxEntries) {
@@ -58,14 +83,17 @@ export function createLocalMusicArtworkResolver(
     }
 
     function drain() {
-        while (activeCount < maxConcurrent && pending.size) {
-            cursor ??= pending.values();
-            const task = cursor.next().value!;
-            removePending(task);
+        while (activeCount < maxConcurrent) {
+            const task = primary.take() ?? rows.take();
+            if (!task) return;
             const { localPath } = task;
             activeCount += 1;
             Promise.resolve()
-                .then(() => inFlight.get(localPath) === task ? loader(localPath) : "")
+                .then(() => {
+                    if (inFlight.get(localPath) !== task) return "";
+                    task.started = true;
+                    return loader(localPath);
+                })
                 .then(
                     artwork =>
                         typeof artwork === "string" ? artwork.trim() : "",
@@ -91,52 +119,80 @@ export function createLocalMusicArtworkResolver(
         }
     }
 
+    function request(localPath: string, pinned: boolean) {
+        const cached = cache.get(localPath);
+        if (cached) {
+            cache.delete(localPath);
+            if (cached.expiresAt > now()) {
+                cache.set(localPath, cached);
+                return Promise.resolve(cached.artwork);
+            }
+        }
+        const existing = inFlight.get(localPath);
+        if (existing) {
+            if (pinned && !existing.pinned) {
+                existing.pinned = true;
+                // A task already assigned to a worker must not be queued again.
+                if (rows.remove(existing)) {
+                    primary.add(existing);
+                }
+            }
+            return existing.promise;
+        }
+        let settle!: (value: string) => void;
+        const promise = new Promise<string>(resolve => {
+            settle = resolve;
+        });
+        const task = { localPath, promise, settle, pinned, rows: 0, started: false };
+        inFlight.set(localPath, task);
+        (pinned ? primary : rows).add(task);
+        drain();
+        return promise;
+    }
+
+    function cancel(task: IArtworkTask) {
+        inFlight.delete(task.localPath);
+        (task.pinned ? primary : rows).remove(task);
+        task.settle("");
+    }
+
     return {
         resolve(localPath) {
-            const normalizedPath = localPath.trim();
-            if (!normalizedPath) {
-                return Promise.resolve("");
-            }
-            const cached = cache.get(normalizedPath);
-            if (cached) {
-                if (cached.expiresAt > now()) {
-                    cache.delete(normalizedPath);
-                    cache.set(normalizedPath, cached);
-                    return Promise.resolve(cached.artwork);
-                }
-                cache.delete(normalizedPath);
-            }
-            const existingRequest = inFlight.get(normalizedPath);
-            if (existingRequest) {
-                return existingRequest.promise;
-            }
-
-            let settle!: (value: string) => void;
-            const promise = new Promise<string>(resolve => {
-                settle = resolve;
-            });
-            const task = { localPath: normalizedPath, promise, settle };
-            inFlight.set(normalizedPath, task);
-            pending.add(task);
-            drain();
-            return promise;
+            const path = localPath.trim();
+            return path ? request(path, true) : Promise.resolve("");
+        },
+        acquireForRow(localPath) {
+            const path = localPath.trim();
+            const promise = path ? request(path, false) : Promise.resolve("");
+            const task = inFlight.get(path);
+            if (!task) return { promise, release: () => {} };
+            task.rows++;
+            let released = false;
+            return {
+                promise,
+                release() {
+                    if (released) return;
+                    released = true;
+                    task.rows--;
+                    // Native reads already started are shared until completion.
+                    if (!task.rows && !task.pinned && !task.started && inFlight.get(path) === task) {
+                        cancel(task);
+                    }
+                },
+            };
         },
         clear() {
             cache.clear();
             for (const task of inFlight.values()) task.settle("");
             inFlight.clear();
-            pending.clear();
-            cursor = undefined;
+            primary.clear();
+            rows.clear();
         },
         invalidate(localPath) {
             const key = localPath.trim();
             cache.delete(key);
             const task = inFlight.get(key);
-            if (task) {
-                inFlight.delete(key);
-                removePending(task);
-                task.settle("");
-            }
+            if (task) cancel(task);
         },
     };
 }

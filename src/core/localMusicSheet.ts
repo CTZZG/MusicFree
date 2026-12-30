@@ -26,7 +26,7 @@ import {
     resolveLocalFileCheckItem,
 } from "@/utils/localMusicStatus";
 import { localFileExistsResolver } from "@/utils/localFileStatusCache";
-import { resolveContentUriReadable } from "@/utils/androidMediaPermission";
+import useLocalFileStatus from "@/hooks/useLocalFileStatus";
 import { invalidateLocalMusicArtworkCache } from "./localMusicArtworkManager";
 import { errorLog, trace } from "@/utils/log";
 import SerializedStateRepository from "@/utils/serializedStateRepository";
@@ -62,7 +62,7 @@ import StateMapper from "@/utils/stateMapper";
 import { getStorage, setStorage, setStorageStrict } from "@/utils/storage";
 import CryptoJs from "crypto-js";
 import { nanoid } from "nanoid";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { Platform } from "react-native";
 import {
     ReadDirItem,
@@ -1770,61 +1770,18 @@ function useIsLocal(musicItem: IMusic.IMusicItem | null) {
     return !!useLocalMusic(musicItem);
 }
 
-function useLocalFileExists(musicItem: IMusic.IMusicItem | null) {
+function useLocalFileExists(
+    musicItem: IMusic.IMusicItem | null,
+    mode: "full" | "missing-only" = "full",
+) {
     const localMusicState = localSheetStateMapper.useMappedState();
-    const requestGeneration = useRef(0);
     const fileCheckItem = useMemo(
         () => resolveLocalFileCheckItem(localMusicState, musicItem),
         [localMusicState, musicItem],
     );
     const localPath = fileCheckItem ? getLocalPath(fileCheckItem) : null;
     const fsPath = localPath ? normalizeFsPath(localPath) : null;
-    const [fileStatus, setFileStatus] = useState<{
-        path: string | null;
-        value: boolean | null;
-    }>({ path: null, value: null });
-
-    useEffect(() => {
-        const generation = ++requestGeneration.current;
-        if (!fsPath) {
-            setFileStatus({ path: fsPath, value: null });
-            return;
-        }
-        if (fsPath.startsWith("content://")) {
-            setFileStatus({ path: fsPath, value: null });
-            // 没有音频读取权限时读不到系统音乐库的文件，但文件还在：保持未知，
-            // 不显示“文件不存在”，点歌时由播放流程申请权限
-            resolveContentUriReadable(fsPath)
-                .then(result => {
-                    if (
-                        requestGeneration.current === generation &&
-                        fsPath === normalizeFsPath(localPath ?? "")
-                    ) {
-                        setFileStatus({ path: fsPath, value: result });
-                    }
-                });
-            return () => {
-                requestGeneration.current += 1;
-            };
-        }
-
-        const cached = localFileExistsResolver.peek(fsPath);
-        setFileStatus({ path: fsPath, value: cached ?? null });
-        localFileExistsResolver.resolve(fsPath).then(result => {
-            if (
-                requestGeneration.current === generation &&
-                fsPath === normalizeFsPath(localPath ?? "")
-            ) {
-                setFileStatus({ path: fsPath, value: result });
-            }
-        });
-
-        return () => {
-            requestGeneration.current += 1;
-        };
-    }, [fsPath, localPath]);
-
-    return fileStatus.path === fsPath ? fileStatus.value : null;
+    return useLocalFileStatus(fsPath, mode);
 }
 
 function getMusicList() {

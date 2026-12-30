@@ -145,7 +145,7 @@ function MusicItem(props: IMusicItemProps) {
         [musicItem, showQuality],
     );
     const { t } = useI18N();
-    const localFileExists = LocalMusicSheet.useLocalFileExists(musicItem);
+    const localFileExists = LocalMusicSheet.useLocalFileExists(musicItem, "missing-only");
     const localMusicItem = LocalMusicSheet.useLocalMusic(musicItem);
     const displayArtwork = useLocalMusicArtwork({
         artwork: musicItem.artwork,
