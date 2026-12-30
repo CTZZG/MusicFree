@@ -50,7 +50,9 @@ jest.mock("@/native/lyricUtil", () => ({
     },
 }));
 
-import lyricManager from "../lyricManager";
+import React from "react";
+import { act, create, ReactTestRenderer } from "react-test-renderer";
+import lyricManager, { useLyricPositionSelector } from "../lyricManager";
 
 describe("LyricManager listener lifecycle", () => {
     it("registers once and removes every listener on dispose", async () => {
@@ -195,5 +197,41 @@ it("ordinary same-song confirmations neither repeat an in-flight lyric fetch nor
     } finally {
         lyricManager.dispose();
         jest.restoreAllMocks();
+    }
+});
+
+it("updates a lyric screen only when the selected line changes, including a seek back", () => {
+    let ms = 0;
+    const snapshot = () => ({ position: ms / 1000, mediaKey: "media-key", sequence: ms });
+    const player = {
+        currentMusic: { id: "a", platform: "test" },
+        getProgressSnapshot: snapshot,
+        getProgress: async () => snapshot(),
+        isCurrentMusic: () => false,
+    };
+    lyricManager.dispose();
+    lyricManager.injectDependencies(player as any, { getConfig: () => undefined } as any, {} as any);
+    lyricManager.hydrateCurrentPosition();
+    const rendered: number[] = [];
+    function Probe() {
+        const line = useLyricPositionSelector(position => Math.floor(position / 3000));
+        rendered.push(line);
+        return null;
+    }
+    let view!: ReactTestRenderer;
+    act(() => {
+        const element: React.JSX.Element = React.createElement(Probe);
+        view = create(element);
+    });
+    try {
+        for (ms = 10; ms <= 3000; ms += 10) {
+            act(() => lyricManager.hydrateCurrentPosition());
+        }
+        ms = 0;
+        act(() => lyricManager.hydrateCurrentPosition());
+        expect(rendered).toEqual([0, 1, 0]);
+    } finally {
+        act(() => view.unmount());
+        lyricManager.dispose();
     }
 });

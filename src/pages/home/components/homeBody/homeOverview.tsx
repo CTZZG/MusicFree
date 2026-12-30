@@ -198,14 +198,56 @@ function Placeholders(props: { count: number; width: number; height: number; rad
     );
 }
 
+function ContinueProgress({ isCurrent, trackDuration, children }: {
+    isCurrent: boolean;
+    trackDuration?: number;
+    children: React.ReactNode;
+}) {
+    const { position, duration } = useProgress();
+    const colors = useColors();
+    const { t } = useI18N();
+    const total = isCurrent ? duration || trackDuration : trackDuration;
+    const elapsed = isCurrent ? position : 0;
+    const ratio = total ? Math.min(1, Math.max(0, elapsed / total)) : 0;
+    return (
+        <>
+            {/* 标签和播放时间并成一行，卡片少一行高 */}
+            <ThemeText
+                numberOfLines={1}
+                fontSize="tag"
+                fontWeight="semibold"
+                fontColor="textSecondary"
+                style={styles.tabular}>
+                {`${t("home.continueListening")} · ${formatTime(
+                    elapsed,
+                )} / ${formatTime(total)}`}
+            </ThemeText>
+            {children}
+            <View
+                style={[
+                    styles.progressTrack,
+                    { backgroundColor: colors.placeholder },
+                ]}>
+                <View
+                    style={[
+                        styles.progressFill,
+                        {
+                            width: `${ratio * 100}%`,
+                            backgroundColor: colors.primary,
+                        },
+                    ]}
+                />
+            </View>
+        </>
+    );
+}
+
 function ContinueListening(props: {
     currentMusic: IMusic.IMusicItem | null;
     featuredMusic: IMusic.IMusicItem | null;
 }) {
     const { currentMusic, featuredMusic } = props;
-    // 进度/播放态是高频更新源，只在这个卡片里订阅，免得整个首页每秒重渲染
     const musicState = useMusicState();
-    const { position, duration } = useProgress();
     const colors = useColors();
     const { t } = useI18N();
     const navigate = useNavigate();
@@ -220,11 +262,6 @@ function ContinueListening(props: {
         currentMusic.platform === featuredMusic.platform &&
         currentMusic.id === featuredMusic.id;
     const isPlaying = isCurrent && !musicIsPaused(musicState);
-    const total = isCurrent
-        ? duration || featuredMusic.duration
-        : featuredMusic.duration;
-    const elapsed = isCurrent ? position : 0;
-    const ratio = total ? Math.min(1, Math.max(0, elapsed / total)) : 0;
 
     return (
         <Pressable
@@ -248,47 +285,25 @@ function ContinueListening(props: {
                 style={styles.continueCover}
             />
             <View style={styles.continueTexts}>
-                {/* 标签和播放时间并成一行，卡片少一行高 */}
-                <ThemeText
-                    numberOfLines={1}
-                    fontSize="tag"
-                    fontWeight="semibold"
-                    fontColor="textSecondary"
-                    style={styles.tabular}>
-                    {`${t("home.continueListening")} · ${formatTime(
-                        elapsed,
-                    )} / ${formatTime(total)}`}
-                </ThemeText>
-                <ThemeText
-                    numberOfLines={1}
-                    fontSize="title"
-                    fontWeight="semibold"
-                    style={styles.continueTitle}>
-                    {featuredMusic.title}
-                </ThemeText>
-                {featuredMusic.artist ? (
+                <ContinueProgress
+                    isCurrent={isCurrent}
+                    trackDuration={featuredMusic.duration}>
                     <ThemeText
                         numberOfLines={1}
-                        fontColor="textSecondary"
-                        style={styles.continueArtist}>
-                        {featuredMusic.artist}
+                        fontSize="title"
+                        fontWeight="semibold"
+                        style={styles.continueTitle}>
+                        {featuredMusic.title}
                     </ThemeText>
-                ) : null}
-                <View
-                    style={[
-                        styles.progressTrack,
-                        { backgroundColor: colors.placeholder },
-                    ]}>
-                    <View
-                        style={[
-                            styles.progressFill,
-                            {
-                                width: `${ratio * 100}%`,
-                                backgroundColor: colors.primary,
-                            },
-                        ]}
-                    />
-                </View>
+                    {featuredMusic.artist ? (
+                        <ThemeText
+                            numberOfLines={1}
+                            fontColor="textSecondary"
+                            style={styles.continueArtist}>
+                            {featuredMusic.artist}
+                        </ThemeText>
+                    ) : null}
+                </ContinueProgress>
             </View>
             <Pressable
                 accessibilityRole="button"

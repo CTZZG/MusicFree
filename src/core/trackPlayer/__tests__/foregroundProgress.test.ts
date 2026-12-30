@@ -42,3 +42,32 @@ it("keeps backend progress live, holds screen snapshots at Home, and reads the l
     expect(screen.getSnapshot()).toBe(store.get(progress));
     stopBackend();
 });
+
+it("holds zero while inactive and resumes at the latest millisecond", () => {
+    const store = createStore();
+    const position = atom(0);
+    let visible = true;
+    let change = () => {};
+    const screen = createForegroundProgressStore(
+        () => store.get(position),
+        listener => store.sub(position, listener),
+        () => visible,
+        listener => {
+            change = listener;
+            return () => {};
+        },
+    );
+    const onScreen = jest.fn();
+    const stop = screen.subscribe(onScreen);
+    visible = false;
+    change();
+    onScreen.mockClear();
+    store.set(position, 30000);
+    expect(screen.getSnapshot()).toBe(0);
+    expect(onScreen).not.toHaveBeenCalled();
+    visible = true;
+    change();
+    expect(onScreen).toHaveBeenCalledTimes(1);
+    expect(screen.getSnapshot()).toBe(30000);
+    stop();
+});

@@ -1,5 +1,8 @@
+import { type Atom, getDefaultStore } from "jotai";
+import { AppState } from "react-native";
+
 /** Screen-only subscription. The player owns the authoritative progress and keeps updating it. */
-export function createForegroundProgressStore<T extends object>(
+export function createForegroundProgressStore<T>(
     read: () => T,
     onProgress: (notify: () => void) => () => void,
     isForeground: () => boolean,
@@ -11,7 +14,7 @@ export function createForegroundProgressStore<T extends object>(
     let stopVisibility: (() => void) | undefined;
 
     function getSnapshot() {
-        if (!last || isForeground()) last = read();
+        if (last === undefined || isForeground()) last = read();
         return last;
     }
 
@@ -49,4 +52,16 @@ export function createForegroundProgressStore<T extends object>(
     }
 
     return { subscribe, getSnapshot };
+}
+
+export function createForegroundAtomStore<T>(source: Atom<T>) {
+    return createForegroundProgressStore(
+        () => getDefaultStore().get(source),
+        listener => getDefaultStore().sub(source, listener),
+        () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
+        listener => {
+            const subscription = AppState.addEventListener("change", listener);
+            return () => subscription.remove();
+        },
+    );
 }

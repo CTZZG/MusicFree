@@ -74,6 +74,48 @@ function getBestQualityBadge(musicItem: IMusic.IMusicItem) {
     return bestQuality ? getQualityAbbr(bestQuality) : "";
 }
 
+function ClassicProgress({ isCurrent, trackDuration }: {
+    isCurrent: boolean;
+    trackDuration?: number;
+}) {
+    const colors = useColors();
+    const { position, duration } = useProgress();
+    const progressDuration = isCurrent ? duration || trackDuration : trackDuration;
+    const progressPosition = isCurrent ? position : 0;
+    return (
+        <View style={styles.progressRow}>
+            <ThemeText fontSize="tag" fontColor="textSecondary">
+                {formatTime(progressPosition)}
+            </ThemeText>
+            <View
+                style={[
+                    styles.progressTrack,
+                    {
+                        backgroundColor: Color(colors.text)
+                            .alpha(0.1)
+                            .toString(),
+                    },
+                ]}>
+                <View
+                    style={[
+                        styles.progressFill,
+                        {
+                            backgroundColor: colors.primary,
+                            width: getProgressPercent(
+                                progressPosition,
+                                progressDuration,
+                            ),
+                        },
+                    ]}
+                />
+            </View>
+            <ThemeText fontSize="tag" fontColor="textSecondary">
+                {formatTime(progressDuration)}
+            </ThemeText>
+        </View>
+    );
+}
+
 interface IClassicContinueHeroProps {
     currentMusic: IMusic.IMusicItem | null;
     featuredMusic: IMusic.IMusicItem | null;
@@ -85,7 +127,6 @@ export default function ClassicContinueHero(
     const { currentMusic, featuredMusic } = props;
     const musicState = useMusicState();
     const currentQuality = useMusicQuality();
-    const { position, duration } = useProgress();
     const colors = useColors();
     const { t } = useI18N();
     const navigate = useNavigate();
@@ -95,10 +136,6 @@ export default function ClassicContinueHero(
         !!featuredMusic &&
         currentMusic.platform === featuredMusic.platform &&
         currentMusic.id === featuredMusic.id;
-    const progressDuration = isCurrent
-        ? duration || featuredMusic?.duration
-        : featuredMusic?.duration;
-    const progressPosition = isCurrent ? position : 0;
     const qualityBadge = useMemo(() => {
         if (!featuredMusic) {
             return "";
@@ -232,36 +269,10 @@ export default function ClassicContinueHero(
                             </ThemeText>
                         ) : null}
                     </View>
-                    <View style={styles.progressRow}>
-                        <ThemeText fontSize="tag" fontColor="textSecondary">
-                            {formatTime(progressPosition)}
-                        </ThemeText>
-                        <View
-                            style={[
-                                styles.progressTrack,
-                                {
-                                    backgroundColor: Color(colors.text)
-                                        .alpha(0.1)
-                                        .toString(),
-                                },
-                            ]}>
-                            <View
-                                style={[
-                                    styles.progressFill,
-                                    {
-                                        backgroundColor: colors.primary,
-                                        width: getProgressPercent(
-                                            progressPosition,
-                                            progressDuration,
-                                        ),
-                                    },
-                                ]}
-                            />
-                        </View>
-                        <ThemeText fontSize="tag" fontColor="textSecondary">
-                            {formatTime(progressDuration)}
-                        </ThemeText>
-                    </View>
+                    <ClassicProgress
+                        isCurrent={isCurrent}
+                        trackDuration={featuredMusic.duration}
+                    />
                 </View>
                 <Pressable
                     style={[

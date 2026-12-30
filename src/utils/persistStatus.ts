@@ -12,6 +12,8 @@ const getStore = (key: string) => {
     return getOrCreateMMKV(isCheckpointKey(key) ? checkpointStoreId : "App.PersistStatus");
 };
 
+const pendingFlushes = new Set<ReturnType<typeof getStore>>();
+
 interface IPersistStatus {
     /** 当前的音乐 */
     "music.musicItem": IMusic.IMusicItem;
@@ -76,9 +78,13 @@ function set<K extends keyof IPersistStatus>(
         store.set(key, JSON.stringify(value));
     }
     // Song identity and its position can be set in either order in the same turn.
-    if (flushAfterTurn) queueMicrotask(() => {
-        store.flush();
-    });
+    if (flushAfterTurn && !pendingFlushes.has(store)) {
+        pendingFlushes.add(store);
+        queueMicrotask(() => {
+            pendingFlushes.delete(store);
+            store.flush();
+        });
+    }
 }
 
 function get<K extends keyof IPersistStatus>(key: K): IPersistStatus[K] | null {

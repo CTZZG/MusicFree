@@ -33,7 +33,7 @@ import EventEmitter from "eventemitter3";
 import { atom, getDefaultStore, useAtomValue } from "jotai";
 import shuffle from "@/utils/shuffle";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { createForegroundProgressStore } from "./foregroundProgress";
+import { createForegroundAtomStore } from "./foregroundProgress";
 import LocalMusicSheet from "../localMusicSheet";
 import {
     getDirectArtworkUri,
@@ -6086,15 +6086,7 @@ export function useMusicState() {
     return musicState;
 }
 
-const foregroundProgress = createForegroundProgressStore(
-    () => getDefaultStore().get(progressAtom),
-    listener => getDefaultStore().sub(progressAtom, listener),
-    () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
-    listener => {
-        const subscription = AppState.addEventListener("change", listener);
-        return () => subscription.remove();
-    },
-);
+const foregroundProgress = createForegroundAtomStore(progressAtom);
 
 export function useProgress(_updateInterval?: number) {
     const progress = useSyncExternalStore(foregroundProgress.subscribe, foregroundProgress.getSnapshot);

@@ -29,7 +29,7 @@ import { IParsedLrcItem } from "@/utils/lrcParser";
 import { IconButtonWithGesture } from "@/components/base/iconButton.tsx";
 import { getMediaExtraProperty } from "@/utils/mediaExtra";
 import lyricManager, {
-    useCurrentPositionMs,
+    useLyricPositionSelector,
     useLyricState,
     useNormalizedCurrentLyricState,
 } from "@/core/lyricManager";
@@ -276,7 +276,6 @@ export default function Lyric(props: IProps) {
     } = useLyricState();
     const normalizedCurrentLyricState = useNormalizedCurrentLyricState();
     const currentLyricIndex = normalizedCurrentLyricState.line?.index ?? -1;
-    const currentPositionMs = useCurrentPositionMs();
     const showTranslation = PersistStatus.useValue(
         "lyric.showTranslation",
         false,
@@ -336,15 +335,13 @@ export default function Lyric(props: IProps) {
         () => createLyricPayloadIdentity(currentMusicItem, lyrics),
         [currentMusicItem, lyrics],
     );
-    const scrollTargetIndex = useMemo(
-        () =>
-            getLyricScrollTargetIndex(
-                lyrics,
-                currentPositionMs,
-                lyricOffsetSeconds,
-                SCROLL_FOLLOW_LEAD_MS,
-            ),
-        [currentPositionMs, lyricOffsetSeconds, lyrics],
+    const scrollTargetIndex = useLyricPositionSelector(positionMs =>
+        getLyricScrollTargetIndex(
+            lyrics,
+            positionMs,
+            lyricOffsetSeconds,
+            SCROLL_FOLLOW_LEAD_MS,
+        ),
     );
     const associateMusicItem = getMediaExtraProperty(currentMusicItem, "associatedLrc");
     const lyricSourceText = useMemo(() => {

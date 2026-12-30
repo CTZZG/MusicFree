@@ -4,6 +4,8 @@ import { IInjectable } from "@/types/infra";
 import LyricParser, { IParsedLrcItem } from "@/utils/lrcParser";
 import { getMediaExtraProperty, patchMediaExtra } from "@/utils/mediaExtra";
 import { getMediaUniqueKey, isSameMediaItem } from "@/utils/mediaUtils";
+import { useSyncExternalStore } from "react";
+import { createForegroundAtomStore } from "./trackPlayer/foregroundProgress";
 import { atom, getDefaultStore, useAtomValue } from "jotai";
 import type { Plugin } from "./pluginManager";
 import { getLyricCandidateDistance } from "./lyricSearchPolicy";
@@ -1615,7 +1617,16 @@ export default lyricManager;
 
 export const useLyricState = () => useAtomValue(lyricStateAtom);
 export const useCurrentLyricItem = () => useAtomValue(currentLyricItemAtom);
-export const useCurrentPositionMs = () => useAtomValue(currentPositionMsAtom);
+const lyricScreenPosition = createForegroundAtomStore(currentPositionMsAtom);
+
+// The scroll view needs only its target line. Keep the precise clock for native
+// lyrics, word highlighting, and non-visual consumers.
+export function useLyricPositionSelector(select: (positionMs: number) => number) {
+    return useSyncExternalStore(
+        lyricScreenPosition.subscribe,
+        () => select(lyricScreenPosition.getSnapshot()),
+    );
+}
 export const useNativeLyricOutput = () => useAtomValue(nativeLyricOutputAtom);
 export const useNormalizedCurrentLyricState = () =>
     useAtomValue(normalizedCurrentLyricStateAtom);
