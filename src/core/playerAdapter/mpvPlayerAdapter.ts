@@ -1221,13 +1221,7 @@ export class MpvPlayerAdapter implements PlayerAdapter<MpvTrack> {
             duration: Number(track.duration) || 0,
             buffered: 0,
         };
-        NativeMpvPlayer.updateMetadata({
-            title: typeof track.title === "string" ? track.title : "",
-            artist: normalizeArtist(track.artist),
-            album: typeof track.album === "string" ? track.album : "",
-            artwork: typeof track.artwork === "string" ? track.artwork : null,
-            duration: Number(track.duration) || 0,
-        }).catch(() => undefined);
+        this.publishMetadata(track);
         if (!alreadyCommitted) {
             this.emitTrackChanged(track, index, reason);
         }
@@ -1985,6 +1979,32 @@ export class MpvPlayerAdapter implements PlayerAdapter<MpvTrack> {
         return matchesMpvMediaId(key, track.id, candidate);
     }
 
+    private publishMetadata(track: MpvTrack) {
+        return NativeMpvPlayer.updateMetadata({
+            title: typeof track.title === "string" ? track.title : "",
+            artist: normalizeArtist(track.artist),
+            album: typeof track.album === "string" ? track.album : "",
+            artwork: typeof track.artwork === "string" ? track.artwork : null,
+            duration: Number(track.duration) || 0,
+        }).catch(() => undefined);
+    }
+
+    async updateTrackArtwork(track: MpvTrack, artwork: string) {
+        const index = this.indexOfRef(track);
+        const queued = this.queue[index];
+        if (!queued || queued.artwork === artwork) return;
+        // Never merge a resolver's stale URL, headers or duration into a newer source.
+        const updated = { ...queued, artwork };
+        this.queue[index] = updated;
+        this.syncNativeQueueSnapshot();
+        if (index === this.activeIndex && keyOf(updated) === this.activeMediaId) {
+            this.activeTrack = updated;
+            if (this.activeRendition?.kind !== "mv" && !this.pendingActivation?.rendition) {
+                await this.publishMetadata(updated);
+            }
+        }
+    }
+
     async updateTrack(track: MpvTrack, index?: number, syncSnapshot = true) {
         let target = index;
         if (target == null || target < 0 || target >= this.queue.length) {
@@ -2030,14 +2050,7 @@ export class MpvPlayerAdapter implements PlayerAdapter<MpvTrack> {
             this.preparedNextTrack = null;
         } else if (target === this.activeIndex && this.activeRendition?.kind !== "mv" && !this.pendingActivation?.rendition) {
             // 当前曲目元数据变化，刷新锁屏/通知展示
-            await NativeMpvPlayer.updateMetadata({
-                title: typeof merged.title === "string" ? merged.title : "",
-                artist: normalizeArtist(merged.artist),
-                album: typeof merged.album === "string" ? merged.album : "",
-                artwork:
-                    typeof merged.artwork === "string" ? merged.artwork : null,
-                duration: Number(merged.duration) || 0,
-            }).catch(() => undefined);
+            await this.publishMetadata(merged);
         }
     }
 

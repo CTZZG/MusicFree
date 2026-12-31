@@ -86,7 +86,7 @@ jest.mock("@/core/localMusicArtworkManager", () => ({
     __esModule: true,
     getDirectArtworkUri: (artwork: unknown) => artwork || null,
     mergeResolvedArtwork: (item: unknown) => item,
-    resolveLocalMusicArtwork: async () => "",
+    resolveLocalMusicArtwork: jest.fn(async () => ""),
     stripEphemeralLocalArtwork: (item: unknown) => item,
 }));
 jest.mock("@/utils/log", () => mockAutoStub());
@@ -380,6 +380,45 @@ describe("a pause while the skip is waiting", () => {
         delete mockBackend.skipToIndex;
         delete mockBackend.loadQueue;
         mockBackend.restoreActiveTrack = jest.fn(async () => true);
+    });
+
+    it("loads a playable skip without waiting for cover extraction", async () => {
+        const lookup = require("@/core/localMusicArtworkManager").resolveLocalMusicArtwork;
+        let finish!: (value: string) => void;
+        const cover = new Promise<string>(resolve => {
+            finish = resolve;
+        });
+        lookup.mockImplementation((song: { id: string }) =>
+            song.id === "B" ? cover : Promise.resolve(""),
+        );
+        answer = async () => ({ url: "https://audio.test/b.mp3" });
+        try {
+            const skip = settledAfter(trackPlayer.skipToNext());
+            await jest.advanceTimersByTimeAsync(1000);
+            expect(skip.settled).toBe(true);
+            expect(calls).toContain("skipTo(B)");
+        } finally {
+            finish("");
+            lookup.mockImplementation(async () => "");
+            await jest.advanceTimersByTimeAsync(1);
+        }
+    });
+
+    it("discards late artwork after leaving and returning to the same song", async () => {
+        const lookup = require("@/core/localMusicArtworkManager").resolveLocalMusicArtwork;
+        let finish!: (value: string) => void;
+        lookup.mockReturnValueOnce(new Promise<string>(resolve => {
+            finish = resolve;
+        }));
+        const local = { ...songB, url: "file:///old.mp3" };
+        player.setCurrentMusic(local);
+        player.setCurrentMusic(songA);
+        player.setCurrentMusic({ ...local, url: "file:///new.mp3" });
+        finish("file:///stale-cover.png");
+        await jest.advanceTimersByTimeAsync(1);
+        expect(player.currentMusic.artwork).not.toBe("file:///stale-cover.png");
+        expect(mockBackend.updateTrack).not.toHaveBeenCalled();
+        expect(mockBackend.updateTrackArtwork).not.toHaveBeenCalled();
     });
 
     it("keeps the old song paused when the source never answers", async () => {

@@ -61,32 +61,25 @@ object MpvServiceBridge {
     @Volatile
     var artworkStatus: ArtworkLoadStatus? = null
 
-    @Volatile
-    var currentQueueIndex: Int = -1
+    val currentQueueIndex: Int get() = sessionQueue.current.index
 
     @Volatile
     var playbackSpeed: Float = 1.0f
 
-    private val queueLock = Any()
-    private var queueSnapshot: List<MpvQueueTrack> = emptyList()
+    private val sessionQueue = MpvSessionQueue()
+    internal fun sessionQueueSnapshot() = sessionQueue.current
 
     fun updateQueueSnapshot(
         tracks: List<MpvQueueTrack>,
         currentIndex: Int,
     ) {
-        synchronized(queueLock) {
-            queueSnapshot = tracks
-            currentQueueIndex = currentIndex
-        }
+        val tracksChanged = sessionQueue.update(tracks, currentIndex)
         service?.onQueueSnapshotChanged()
-        MpvMediaBrowserService.getInstance()?.onQueueUpdated()
+        if (tracksChanged) MpvMediaBrowserService.getInstance()?.onQueueUpdated()
     }
 
     fun clearPlaybackSession() {
-        synchronized(queueLock) {
-            queueSnapshot = emptyList()
-            currentQueueIndex = -1
-        }
+        sessionQueue.update(emptyList(), -1)
         // 开关是用户设置，不随播放会话重建清掉；上一首的歌词作废
         liveUpdateLyric.clearLyric()
         carLyric.clearLyric()
@@ -96,7 +89,7 @@ object MpvServiceBridge {
     }
 
     fun getQueueSnapshot(): List<MpvQueueTrack> =
-        synchronized(queueLock) { queueSnapshot.toList() }
+        sessionQueue.current.tracks
 
     /**
      * JS 侧回调：收到通知栏/锁屏/耳机键命令时调用。

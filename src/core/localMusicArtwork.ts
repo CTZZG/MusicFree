@@ -3,6 +3,7 @@ type LocalMusicArtworkLoader = (
 ) => Promise<string | null | undefined>;
 
 export interface ILocalMusicArtworkResolver {
+    peek(localPath: string): string | undefined;
     resolve(localPath: string): Promise<string>;
     acquireForRow(localPath: string): { promise: Promise<string>; release(): void };
     clear(): void;
@@ -157,6 +158,11 @@ export function createLocalMusicArtworkResolver(
     }
 
     return {
+        // Rendering a recycled row must not enqueue IO or reorder the LRU.
+        peek(localPath) {
+            const hit = cache.get(localPath.trim());
+            return hit && hit.expiresAt > now() ? hit.artwork : undefined;
+        },
         resolve(localPath) {
             const path = localPath.trim();
             return path ? request(path, true) : Promise.resolve("");

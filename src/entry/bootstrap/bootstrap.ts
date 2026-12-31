@@ -155,7 +155,9 @@ async function bootstrapImpl() {
         }
     });
 
+    const localStart = Date.now();
     await LocalMusicSheet.setup();
+    const localMs = Date.now() - localStart;
     trace("本地音乐初始化完成");
     bootstrapTimestamp.LocalMusicSheetSetup = Date.now();
     bootstrapMetrics.LocalMusicSheetSetup = bootstrapTimestamp.LocalMusicSheetSetup - bootstrapTimestamp.PluginSetup;
@@ -181,6 +183,15 @@ async function bootstrapImpl() {
     });
 
 
+    // One numeric timing record per process. Keep the user-visible home-drawn
+    // milestone separate from JS initialization and library I/O.
+    perfMarkOnce("bootstrap-ready", {
+        setupMs: Date.now() - bootstrapTimestamp.Start,
+        storageMs: bootstrapMetrics.StorageSetup,
+        pluginMs: bootstrapMetrics.PluginSetup,
+        playerMs: localStart - bootstrapTimestamp.PluginSetup,
+        localMs,
+    });
     // metrics属性
     telemetry.logMetric("Bootstrap.MainTrace", Date.now() - bootstrapTimestamp.Start, bootstrapMetrics);
 }

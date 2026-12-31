@@ -128,4 +128,21 @@ class MpvHttpOptionsTest {
         )
         assertTrue(cmd[4].contains("user-agent=%${ua.toByteArray(Charsets.UTF_8).size}%$ua"))
     }
+
+    @Test
+    fun dedicatedBackBufferOnlyForLocalAudioEntries() {
+        val base = MpvHttpOptions.buildLoadFileOptions("X-Test: value", "Player,1")
+        for (mode in listOf("replace", "append")) {
+            fun options(path: String, audio: Boolean = true) =
+                MpvHttpOptions.buildLoadFileCommand(path, mode, "X-Test: value", "Player,1", audio)[4]
+            for (file in listOf("/storage/a.mp3", "file:///sdcard/a.mp3", "content://media/external/audio/media/123")) {
+                assertEquals("$base,demuxer-donate-buffer=no", options(file))
+                assertEquals(base, options(file, false))
+            }
+            for (uri in listOf("https://example.org/a", "http://127.0.0.1/a", "content://other/a",
+                "content://media/external/video/media/123", "content://media.provider/external/audio/media/13")) {
+                assertEquals(base, options(uri))
+            }
+        }
+    }
 }

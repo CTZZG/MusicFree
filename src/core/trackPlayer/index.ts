@@ -4413,7 +4413,10 @@ class TrackPlayer
             return musicItem;
         }
 
-        const key = getMediaUniqueKey(musicItem);
+        const serial = this.currentSongSerial;
+        const path = getLocalPath(musicItem);
+        if (!path) return musicItem;
+        const key = JSON.stringify([serial, getMediaUniqueKey(musicItem), path]);
         if (this.localArtworkSyncInFlight.has(key)) {
             return musicItem;
         }
@@ -4421,35 +4424,23 @@ class TrackPlayer
         this.localArtworkSyncInFlight.add(key);
         try {
             const artwork = await resolveLocalMusicArtwork(musicItem);
-            if (!artwork) {
+            const current = this.currentMusic;
+            if (!artwork || serial !== this.currentSongSerial || !current ||
+                !isSameMediaItem(current, musicItem) || getLocalPath(current) !== path ||
+                getDirectArtworkUri(current.artwork)) {
                 return musicItem;
             }
 
-            const queueIndex = this.getMusicIndexInPlayList(musicItem);
-            const queueMusic =
-                queueIndex >= 0 ? this.playList[queueIndex] : null;
-            const metadataMusic = {
-                ...(queueMusic ?? musicItem),
-                artwork,
-            } as IMusic.IMusicItem;
-
-            if (queueMusic) {
-                this.replacePlayListMusicIfPresent(metadataMusic, false);
+            const queued = this.playList[this.getMusicIndexInPlayList(current)];
+            if (queued && getLocalPath(queued) === path && !getDirectArtworkUri(queued.artwork)) {
+                this.replacePlayListMusicIfPresent({ ...queued, artwork }, false);
             }
-
-            const isCurrent = isSameMediaItem(this.currentMusic, musicItem);
-            const currentMusic = isCurrent
-                ? ({ ...this.currentMusic!, artwork } as IMusic.IMusicItem)
-                : metadataMusic;
-            if (isCurrent) {
-                getDefaultStore().set(currentMusicAtom, currentMusic);
+            const currentMusic = { ...current, artwork };
+            getDefaultStore().set(currentMusicAtom, currentMusic);
+            const uri = getNativeArtworkUri(artwork);
+            if (uri) {
+                await this.backend.updateTrackArtwork?.(currentMusic as MusicFreePlayerTrack, uri);
             }
-
-            await this.backend.updateTrack({
-                ...currentMusic,
-                musicItem: metadataMusic,
-            } as unknown as MusicFreePlayerTrack);
-            this.syncPreparedNextTrack("local-artwork");
             return currentMusic;
         } finally {
             this.localArtworkSyncInFlight.delete(key);
@@ -5638,13 +5629,11 @@ class TrackPlayer
             return null;
         }
         try {
-            const [source, artwork] = await Promise.all([
-                this.sourceResolver.resolveDirectMediaSource(
-                    musicItem,
-                    transition.timedOutSources,
-                ),
-                resolveLocalMusicArtwork(musicItem).catch(() => ""),
-            ]);
+            // setCurrentMusic resolves embedded artwork separately after the skip.
+            const source = await this.sourceResolver.resolveDirectMediaSource(
+                musicItem,
+                transition.timedOutSources,
+            );
             if (!this.isMpvManualSkipTransitionActive(transition)) {
                 return null;
             }
@@ -5661,23 +5650,13 @@ class TrackPlayer
                 return null;
             }
 
-            const resolvedMusic =
-                artwork && !getDirectArtworkUri(musicItem.artwork)
-                    ? ({ ...musicItem, artwork } as IMusic.IMusicItem)
-                    : musicItem;
-            if (resolvedMusic !== musicItem) {
-                this.replacePlayListMusicIfPresent(resolvedMusic, false);
-            }
             const updatedTrack = this.patchMediaArtwork(
-                this.mergeTrackSource(
-                    resolvedMusic,
-                    source,
-                ) as unknown as MusicFreePlayerTrack,
+                this.mergeTrackSource(musicItem, source) as unknown as MusicFreePlayerTrack,
             );
             if (!updatedTrack?.url) {
                 return null;
             }
-            const queueIndex = this.getMusicIndexInPlayList(resolvedMusic);
+            const queueIndex = this.getMusicIndexInPlayList(musicItem);
             await this.backend.updateTrack(
                 updatedTrack,
                 queueIndex >= 0 ? queueIndex : undefined,

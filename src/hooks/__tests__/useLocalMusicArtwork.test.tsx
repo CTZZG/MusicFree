@@ -56,6 +56,19 @@ describe("recycled local music rows", () => {
         expect(renders).toEqual(["", "replacement"]);
     });
 
+    it("uses a warm cover on the very first render of a recycled row", async () => {
+        await resolveLocalMusicArtworkPath("/cached");
+        await act(async () => {
+            tree = create(<Row path="uncached"/>);
+        });
+        renders.length = 0;
+        await act(async () => {
+            tree.update(<Row path="file:///cached"/>);
+        });
+        expect(renders).toEqual(["cover:/cached"]);
+        expect(mockCover).toHaveBeenCalledTimes(2);
+    });
+
     it("drops offscreen work but keeps the current row and the player", async () => {
         const finish: Array<() => void> = [];
         mockCover.mockImplementation((path: string) =>

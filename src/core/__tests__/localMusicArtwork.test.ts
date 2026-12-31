@@ -36,6 +36,23 @@ describe("createLocalMusicArtworkResolver", () => {
         expect(loader).toHaveBeenCalledTimes(1);
     });
 
+    it("peeking during render does not refresh TTL, start reads or evict another row", async () => {
+        let now = 1;
+        const loader = jest.fn(async (path: string) => "cover:" + path);
+        const resolver = createLocalMusicArtworkResolver(loader, 3, {
+            now: () => now, maxEntries: 2, successTtlMs: 10,
+        });
+        await resolver.resolve("a");
+        await resolver.resolve("b");
+        expect(resolver.peek("a")).toBe("cover:a");
+        await resolver.resolve("c");
+        expect(resolver.peek("a")).toBeUndefined();
+        expect(resolver.peek("b")).toBe("cover:b");
+        now += 10;
+        expect(resolver.peek("c")).toBeUndefined();
+        expect(loader).toHaveBeenCalledTimes(3);
+    });
+
     it("limits concurrent native artwork extraction", async () => {
         let activeCount = 0;
         let maxActiveCount = 0;

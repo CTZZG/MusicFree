@@ -28,10 +28,12 @@ export async function getMultiStorage(keys: string[]) {
     }
     const result = await AsyncStorage.multiGet(keys);
 
-    return result.map(_ => {
+    const values = new Map(result);
+    return keys.map(key => {
         try {
-            if (_[1]) {
-                return JSON.parse(_[1]);
+            const value = values.get(key);
+            if (value) {
+                return JSON.parse(value);
             }
             return null;
         } catch {

@@ -69,6 +69,7 @@ jest.mock("nanoid", () => ({
 }));
 jest.mock("@/utils/storage", () => ({
     __esModule: true,
+    getMultiStorage: jest.fn(async (keys: string[]) => keys.map(key => mockStorage.get(key) ?? null)),
     getStorage: jest.fn(async (key: string) => mockStorage.get(key) ?? null),
     setStorage: jest.fn(async (key: string, value: unknown) => {
         mockStorage.set(key, JSON.parse(JSON.stringify(value)));
@@ -165,6 +166,29 @@ function entries(title: string) {
 function localPath(item: IMusic.IMusicItem) {
     return item.$?.localPath;
 }
+
+it("reads the local library and both filters together without writing on startup", async () => {
+    const storage = require("@/utils/storage");
+    const { StorageKeys } = require("@/constants/commonConst");
+    jest.clearAllMocks();
+    await LocalMusicSheet.setup();
+    expect(storage.getMultiStorage).toHaveBeenCalledTimes(1);
+    expect(storage.getMultiStorage).toHaveBeenCalledWith([
+        StorageKeys.LocalMusicSheet, StorageKeys.LocalMusicHiddenKeys, StorageKeys.LocalMusicHiddenFolders,
+    ]);
+    expect(storage.getStorage).not.toHaveBeenCalled();
+    expect(storage.setStorageStrict).not.toHaveBeenCalled();
+});
+
+it("falls back to individual reads when batching fails and never overwrites the sheet", async () => {
+    const storage = require("@/utils/storage");
+    const { StorageKeys } = require("@/constants/commonConst");
+    jest.clearAllMocks();
+    storage.getMultiStorage.mockRejectedValueOnce(new Error("batch unavailable"));
+    await LocalMusicSheet.setup();
+    expect(storage.getStorage).toHaveBeenCalledWith(StorageKeys.LocalMusicSheet);
+    expect(storage.setStorageStrict).not.toHaveBeenCalled();
+});
 
 beforeEach(async () => {
     mockStorage.clear();

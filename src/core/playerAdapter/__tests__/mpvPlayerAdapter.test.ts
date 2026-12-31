@@ -135,6 +135,23 @@ describe("MpvPlayerAdapter identity state machine", () => {
         mockNativeMpvPlayer.prepareNextBatch.mockResolvedValue(undefined);
     });
 
+    it("applies a cover without replacing the active source or re-preparing the next", async () => {
+        const adapter = await createAdapter();
+        await adapter.loadQueue([track("a"), track("b")], 0);
+        await confirmLastExplicitLoad();
+        await adapter.prepareNextTrack(track("b"));
+        jest.clearAllMocks();
+        await adapter.updateTrackArtwork(track("a"), "file:///a.jpg");
+        await adapter.updateTrackArtwork(track("b"), "file:///b.jpg");
+        expect(await adapter.getActiveTrack()).toMatchObject({ ...track("a"), artwork: "file:///a.jpg" });
+        expect(mockNativeMpvPlayer.loadAndPlay).not.toHaveBeenCalled();
+        expect(mockNativeMpvPlayer.prepareNext).not.toHaveBeenCalled();
+        expect(mockNativeMpvPlayer.updateMetadata).toHaveBeenCalledTimes(1);
+        expect(mockNativeMpvPlayer.updateMetadata).toHaveBeenCalledWith(
+            expect.objectContaining({ artwork: "file:///a.jpg" }),
+        );
+    });
+
     it.each([0, 30.4])("returns native-restored position %p for same-song replacement", async position => {
         const adapter = await createAdapter();
         mockNativeMpvPlayer.loadAndPlay.mockResolvedValueOnce(position);

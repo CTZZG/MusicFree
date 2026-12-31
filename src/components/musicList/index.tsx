@@ -116,6 +116,10 @@ export default function MusicList(props: IMusicListProps) {
         () => new Set(),
     );
     const selectionMode = selectedKeys.size > 0;
+    const rowState = useMemo(
+        () => ({ highlightMusicItem, selectedKeys, selectionMode }),
+        [highlightMusicItem, selectedKeys, selectionMode],
+    );
     const musicBarFloatingOffset = useMusicBarFloatingOffset(rpx(12));
     const selectionSpacerStyle = useMemo(
         () => ({
@@ -274,6 +278,7 @@ export default function MusicList(props: IMusicListProps) {
             return;
         }
         setSelectedKeys(prev => {
+            if (!prev.size) return prev;
             const validKeys = new Set(musicList.map(item => getMediaUniqueKey(item)));
             const next = new Set<string>();
             let changed = false;
@@ -293,9 +298,9 @@ export default function MusicList(props: IMusicListProps) {
 
     const selectedItems = useMemo(
         () =>
-            (musicList ?? []).filter(item =>
-                selectedKeys.has(getMediaUniqueKey(item)),
-            ),
+            selectedKeys.size
+                ? (musicList ?? []).filter(item => selectedKeys.has(getMediaUniqueKey(item)))
+                : [],
         [musicList, selectedKeys],
     );
 
@@ -407,7 +412,7 @@ export default function MusicList(props: IMusicListProps) {
                     }
                     displayIndex={showIndex ? index + 1 : undefined}
                     selectionMode={selectionMode}
-                    selected={selectedKeys.has(getMediaUniqueKey(musicItem))}
+                    selected={selectionMode && selectedKeys.has(getMediaUniqueKey(musicItem))}
                     highlight={isSameMediaItem(musicItem, highlightMusicItem)}
                     musicSheet={musicSheet}
                     itemPaddingRight={
@@ -553,11 +558,7 @@ export default function MusicList(props: IMusicListProps) {
                         ) : null}
                     </>
                 }
-                extraData={{
-                    highlightMusicItem,
-                    selectedKeys,
-                    selectionMode,
-                }}
+                extraData={rowState}
                 data={musicList ?? []}
                 keyExtractor={keyExtractor}
                 viewabilityConfig={viewabilityConfig}

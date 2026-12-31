@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
     getDirectArtworkUri,
+    peekRowArtwork,
     acquireRowArtwork,
 } from "@/core/localMusicArtworkManager";
 import { getLocalPath } from "@/utils/mediaUtils";
@@ -15,7 +16,10 @@ export default function useLocalMusicArtwork(params: {
     const directArtwork = getDirectArtworkUri(artwork);
     const localPath = localMusicItem ? getLocalPath(localMusicItem) : null;
     const path = enabled && !directArtwork ? localPath : null;
-    const target = useMemo(() => path ? { path } : null, [path]);
+    const target = useMemo(
+        () => path ? { path, cached: peekRowArtwork(path) ?? "" } : null,
+        [path],
+    );
     const [resolved, setResolved] = useState<{
         target: { path: string };
         uri: string;
@@ -27,7 +31,7 @@ export default function useLocalMusicArtwork(params: {
         if (!request) return;
         let cancelled = false;
         request.promise.then(uri => {
-            if (!cancelled && uri) {
+            if (!cancelled && uri !== target.cached) {
                 setResolved({ target, uri });
             }
         });
@@ -38,5 +42,5 @@ export default function useLocalMusicArtwork(params: {
     }, [target]);
 
     // FlashList reuses the row before the previous effect is cleaned up.
-    return directArtwork || (resolved?.target === target ? resolved.uri : "");
+    return directArtwork || (resolved?.target === target ? resolved.uri : target?.cached ?? "");
 }

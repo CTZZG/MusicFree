@@ -316,13 +316,14 @@ class MpvPlaybackService : Service() {
     fun mediaSessionTokenOrNull(): MediaSessionCompat.Token? =
         if (::mediaSession.isInitialized) mediaSession.sessionToken else null
 
+    // Only the live service remembers what its own MediaSession has received.
+    private var publishedTracks: List<MpvQueueTrack>? = null
+
     fun onQueueSnapshotChanged() {
-        val tracks = MpvServiceBridge.getQueueSnapshot()
-        val currentIndex = MpvServiceBridge.currentQueueIndex
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            updateMediaSessionQueue(tracks, currentIndex)
+            updateMediaSessionQueue()
         } else {
-            mainHandler.post { updateMediaSessionQueue(tracks, currentIndex) }
+            mainHandler.post { updateMediaSessionQueue() }
         }
     }
 
@@ -637,13 +638,13 @@ class MpvPlaybackService : Service() {
             }
         }
 
-    private fun updatePlaybackState() {
+    private fun updatePlaybackState(currentIndex: Int = MpvServiceBridge.currentQueueIndex) {
         val speed =
             if (cachedState == PlaybackStateCompat.STATE_PLAYING) effectivePlaybackSpeed() else 0.0f
         val position = currentNotificationPosition()
         val activeQueueItemId: Long =
-            if (MpvServiceBridge.currentQueueIndex >= 0) {
-                MpvServiceBridge.currentQueueIndex.toLong()
+            if (currentIndex >= 0) {
+                currentIndex.toLong()
             } else {
                 -1L
             }
@@ -657,11 +658,18 @@ class MpvPlaybackService : Service() {
         )
     }
 
-    private fun updateMediaSessionQueue(
-        tracks: List<MpvQueueTrack>,
-        currentIndex: Int,
-    ) {
-        if (!::mediaSession.isInitialized) return
+    private fun updateMediaSessionQueue() {
+        if (destroyed || !::mediaSession.isInitialized) return
+        // A delayed callback must not write a stale index back to the bridge.
+        val (tracks, currentIndex) = MpvServiceBridge.sessionQueueSnapshot()
+        if (publishedTracks !== tracks) {
+            publishTracks(tracks)
+            publishedTracks = tracks
+        }
+        updatePlaybackState(currentIndex)
+    }
+
+    private fun publishTracks(tracks: List<MpvQueueTrack>) {
         val queueItems =
             tracks.mapIndexed { index, track ->
                 MediaSessionCompat.QueueItem(
@@ -677,10 +685,6 @@ class MpvPlaybackService : Service() {
             }
         mediaSession.setQueue(queueItems)
         mediaSession.setQueueTitle("MusicFree Playback Queue")
-        if (currentIndex != MpvServiceBridge.currentQueueIndex) {
-            MpvServiceBridge.currentQueueIndex = currentIndex
-        }
-        updatePlaybackState()
     }
 
     private fun createNotificationChannel() {

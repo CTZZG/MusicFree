@@ -117,6 +117,24 @@ function formatMusicMetadata(
         .join(" - ");
 }
 
+// Finishing an asynchronous cover read only updates the thumbnail. Keep
+// the row, its text, press handlers and status subscriptions out of this render.
+const MusicThumbnail = React.memo(function Thumbnail(
+    props: Parameters<typeof useLocalMusicArtwork>[0],
+) {
+    const uri = useLocalMusicArtwork(props);
+    return (
+        <ListItem.ListItemImage
+            uri={uri}
+            fallbackImg={ImgAsset.albumDefault}
+            contentStyle={styles.artwork}
+        />
+    );
+});
+
+const LocalStatusIcon = React.memo(Icon);
+const SourceTag = React.memo(Tag);
+
 function MusicItem(props: IMusicItemProps) {
     const {
         musicItem,
@@ -147,11 +165,6 @@ function MusicItem(props: IMusicItemProps) {
     const { t } = useI18N();
     const localFileExists = LocalMusicSheet.useLocalFileExists(musicItem, "missing-only");
     const localMusicItem = LocalMusicSheet.useLocalMusic(musicItem);
-    const displayArtwork = useLocalMusicArtwork({
-        artwork: musicItem.artwork,
-        enabled: showArtwork && localFileExists !== false,
-        localMusicItem,
-    });
     const rawDownloadMetadataStatus = useMediaExtraProperty(
         musicItem,
         "downloadMetadataStatus",
@@ -271,10 +284,10 @@ function MusicItem(props: IMusicItemProps) {
                 </ListItem.ListItemText>
             ) : null}
             {!Left && showArtwork ? (
-                <ListItem.ListItemImage
-                    uri={displayArtwork}
-                    fallbackImg={ImgAsset.albumDefault}
-                    contentStyle={styles.artwork}
+                <MusicThumbnail
+                    artwork={musicItem.artwork}
+                    enabled={localFileExists !== false}
+                    localMusicItem={localMusicItem}
                 />
             ) : null}
             {!isCard && index !== undefined ? (
@@ -309,7 +322,7 @@ function MusicItem(props: IMusicItemProps) {
                 description={
                     <View style={styles.descContainer}>
                         {localMusicItem && (
-                            <Icon
+                            <LocalStatusIcon
                                 style={styles.icon}
                                 color={localFileExists === false ? "#e66767" : "#11659a"}
                                 name={localFileExists === false ? "exclamation-circle" : "check-circle"}
@@ -394,7 +407,7 @@ function MusicItem(props: IMusicItemProps) {
             {isCard ? (
                 <View style={styles.cardMeta}>
                     {musicItem.platform ? (
-                        <Tag
+                        <SourceTag
                             tagName={musicItem.platform}
                             containerStyle={styles.cardSourceTag}
                         />

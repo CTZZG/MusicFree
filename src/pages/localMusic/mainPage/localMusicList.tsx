@@ -371,6 +371,15 @@ export default function LocalMusicList() {
         () => sortLocalMusicItems(filteredMusicList, sortMode),
         [filteredMusicList, sortMode],
     );
+    // Keep the sheet supplied to every visible row stable through progress,
+    // highlight and file-status changes. The translated title can change too.
+    const sheetTitle = t("common.local");
+    const localSheet = useMemo(() => ({
+        id: localMusicSheetId,
+        title: sheetTitle,
+        platform: localPluginPlatform,
+        musicList: sortedMusicList,
+    }), [sheetTitle, sortedMusicList]);
     const isGroupMode =
         viewMode === "artists" ||
         viewMode === "albums" ||
@@ -812,12 +821,7 @@ export default function LocalMusicList() {
                         alphabetIndexText={getAlphabetIndexText}
                         highlightMusicItem={currentMusic}
                         state={RequestStateCode.IDLE}
-                        musicSheet={{
-                            id: localMusicSheetId,
-                            title: t("common.local"),
-                            platform: localPluginPlatform,
-                            musicList: sortedMusicList,
-                        }}
+                        musicSheet={localSheet}
                     />
                 )}
             </View>

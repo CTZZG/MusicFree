@@ -63,13 +63,22 @@ internal object MpvHttpOptions {
         mode: String,
         headerFieldsList: String,
         userAgent: String?,
+        audio: Boolean = false,
     ): Array<String> = arrayOf(
         "loadfile",
         url,
         mode,
         "-1",
-        buildLoadFileOptions(headerFieldsList, userAgent),
+        buildLoadFileOptions(headerFieldsList, userAgent) +
+            if (audio && isLocalAudioFile(url)) ",demuxer-donate-buffer=no" else "",
     )
+
+    // By default mpv lends unused forward cache to backwards seeking. Local
+    // audio already has an 8 MiB back cache. Apply only to this playlist entry,
+    // never to MV, network, proxy, or arbitrary content providers (possibly pipes).
+    private val mediaStoreAudio = Regex("""content://media/[^/]+/audio/media/[0-9]+""")
+    private fun isLocalAudioFile(url: String) =
+        url.startsWith("/") || url.startsWith("file:///") || mediaStoreAudio.matches(url)
 
     fun validateMediaUrl(
         rawUrl: String,

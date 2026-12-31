@@ -178,6 +178,9 @@ interface IListItemIconProps {
     accessibilityLabel?: string;
 }
 
+// Recycled rows frequently change callbacks and labels but keep the same glyph.
+const ActionGlyph = React.memo(Icon);
+
 function ListItemIcon(props: IListItemIconProps) {
     const {
         icon,
@@ -204,7 +207,7 @@ function ListItemIcon(props: IListItemIconProps) {
 
     const innerContent = (
         <View style={[styles.actionBase, defaultStyle, containerStyle]}>
-            <Icon
+            <ActionGlyph
                 name={icon}
                 size={iconSize}
                 style={contentStyle}

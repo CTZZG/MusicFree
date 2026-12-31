@@ -1897,7 +1897,9 @@ class MpvPlayerModule internal constructor(
                     "Network changed before engine retry"
                 }
                 val loadCommand = if (fileEventProtocol) {
-                    MpvHttpOptions.buildLoadFileCommand(url, "replace", headerFieldsList, effectiveUserAgent)
+                    MpvHttpOptions.buildLoadFileCommand(
+                        url, "replace", headerFieldsList, effectiveUserAgent, audio = nextKind == "audio",
+                    )
                 } else {
                     arrayOf("loadfile", url, "replace")
                 }
@@ -2092,7 +2094,9 @@ class MpvPlayerModule internal constructor(
 
         val appendIndex = readPlaylistCount()
         val appendCommand = if (fileEventProtocol) {
-            MpvHttpOptions.buildLoadFileCommand(prepared.url, "append", headerString, effectiveUserAgent)
+            MpvHttpOptions.buildLoadFileCommand(
+                prepared.url, "append", headerString, effectiveUserAgent, audio = true,
+            )
         } else {
             arrayOf("loadfile", prepared.url, "append")
         }

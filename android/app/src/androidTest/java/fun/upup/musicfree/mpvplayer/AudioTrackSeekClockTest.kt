@@ -140,6 +140,30 @@ class AudioTrackSeekClockTest {
         assertEquals("all repeated source replacements completed", 6, case)
     }
 
+    @Test
+    fun localAudioBackBufferDoesNotChangeTheNextUnrestrictedFile() {
+        val mpv = requireNotNull(MPVLib.create(context))
+        engine = mpv
+        mpv.setOptionString("ao", "null")
+        mpv.setOptionString("vid", "no")
+        mpv.setOptionString("demuxer-donate-buffer", "yes")
+        mpv.init()
+        mpv.setPropertyBoolean("pause", true)
+        for (audio in listOf(true, false)) {
+            val file = File.createTempFile("cache-policy-", ".mp3", context.cacheDir)
+            files.add(file)
+            instrumentation.context.assets.open("seek-clock-tone.mp3").use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            }
+            mpv.loadFile(MpvHttpOptions.buildLoadFileCommand(file.absolutePath, "replace", "", null, audio))
+            await("new file is loaded") {
+                mpv.getPropertyString("path") == file.absolutePath &&
+                    (mpv.getPropertyDouble("duration") ?: 0.0) > 0.0
+            }
+            assertEquals(!audio, mpv.getPropertyBoolean("demuxer-donate-buffer"))
+        }
+    }
+
     private fun load(mpv: MPVLib, file: File) {
         val previous = loaded.get()
         mpv.command(arrayOf("loadfile", file.absolutePath, "replace"))

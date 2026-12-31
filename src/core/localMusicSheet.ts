@@ -59,7 +59,7 @@ import type {
 } from "./localMusicScanTypes";
 import { resolveEnrichedLocalMusicMetadata } from "./localMusicMetadataFallback";
 import StateMapper from "@/utils/stateMapper";
-import { getStorage, setStorage, setStorageStrict } from "@/utils/storage";
+import { getMultiStorage, getStorage, setStorage, setStorageStrict } from "@/utils/storage";
 import CryptoJs from "crypto-js";
 import { nanoid } from "nanoid";
 import { useMemo } from "react";
@@ -158,23 +158,20 @@ function createResumeReport(): ILocalMusicResumeReport {
 }
 
 export async function setup() {
-    const sheet = await getStorage(StorageKeys.LocalMusicSheet);
-    if (Array.isArray(sheet)) {
-        localSheetRepository.initialize(sheet);
-        localSheet = sheet;
-    } else {
-        await setStorageStrict(StorageKeys.LocalMusicSheet, []);
-        localSheetRepository.initialize([]);
-        localSheet = [];
-    }
-    const storedHiddenKeys = await getStorage(StorageKeys.LocalMusicHiddenKeys);
+    const keys = [
+        StorageKeys.LocalMusicSheet,
+        StorageKeys.LocalMusicHiddenKeys,
+        StorageKeys.LocalMusicHiddenFolders,
+    ];
+    const [sheet, storedHiddenKeys, storedHiddenFolders] = await getMultiStorage(keys)
+        .catch(() => Promise.all(keys.map(key => getStorage(key))));
+    // A missing or unreadable snapshot must not trigger a destructive startup write.
+    localSheet = Array.isArray(sheet) ? sheet : [];
+    localSheetRepository.initialize(localSheet);
     hiddenMusicKeys = new Set(
         Array.isArray(storedHiddenKeys)
             ? storedHiddenKeys.filter(item => typeof item === "string")
             : [],
-    );
-    const storedHiddenFolders = await getStorage(
-        StorageKeys.LocalMusicHiddenFolders,
     );
     hiddenFolders = Array.isArray(storedHiddenFolders)
         ? storedHiddenFolders

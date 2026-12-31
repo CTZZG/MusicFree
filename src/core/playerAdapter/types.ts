@@ -348,6 +348,9 @@ export interface PlayerAdapter<TTrack = PlayerAdapterTrack> {
         items: PlayerAdapterBrowseItem[],
     ): Promise<void>;
 
+    /** Metadata only. Never resolves a pending load or alters the prepared queue. */
+    updateTrackArtwork?(track: TTrack, artwork: string): Promise<void>;
+
     updateTrack(track: TTrack, index?: number): Promise<void>;
 
     setRepeatMode?(mode: PlayerAdapterRepeatMode): Promise<void>;
