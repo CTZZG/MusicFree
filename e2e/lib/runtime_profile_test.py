@@ -116,6 +116,39 @@ class ProfileTest(unittest.TestCase):
             "objects": {"Views": 4, "ViewRootImpl": 1, "Activities": 2, "AppContexts": 3},
         })
 
+    def test_recovery_measures_same_process_after_long_playback(self):
+        def sample(title, state, pos):
+            return dict(found=True, state=state, title=title, position=pos)
+        pause = sample(profile.LONG, "PAUSED", 1800000)
+        play = sample(profile.LONG, "PLAYING", 1803000)
+        next_song = sample("Perf 001", "PLAYING", 3100)
+        rows = [pause, pause, pause, play, play, next_song, next_song,
+                dict(next_song, position=23100), dict(found=False), dict(found=False)]
+        for error in ("none", "drift", "wrong-song", "still-playing"):
+            samples = rows.copy()
+            if error == "drift":
+                samples[2] = dict(pause, position=1801400)
+            elif error == "wrong-song":
+                samples[7] = play
+            elif error == "still-playing":
+                samples[9] = next_song
+            with self.subTest(error=error), patch.object(profile, "shell"), \
+                    patch.object(profile.time, "sleep"), patch.object(profile, "append") as log, \
+                    patch.object(profile, "session", side_effect=samples), \
+                    patch.object(profile, "read_process_memory", return_value={"pid": "123"}):
+                if error == "none":
+                    profile.recovery("123")
+                    self.assertEqual([x.args[1]["label"] for x in log.call_args_list],
+                                     ["paused", "paused-30s", "playing-again", "next",
+                                      "next-20s", "stop-5s", "stop-35s"])
+                else:
+                    with self.assertRaises(ValueError):
+                        profile.recovery("123")
+
+    def test_memory_rejects_new_pid(self):
+        with patch.object(profile, "shell", return_value="456"), self.assertRaises(ValueError):
+            profile.read_process_memory("123")
+
     def test_unfinished_switch_does_not_inherit_next_progress(self):
         marks = "\n".join(f"{i}.000 I RuntimeProbe: next-{i}\n"
                           f"I MusicFreePerf: engine-load at={i*1000+30} gen={i}\n"

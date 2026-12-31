@@ -221,14 +221,18 @@ def memory(text):
     return result
 
 
-def mem(label, pid):
+def read_process_memory(pid):
     check(shell("pidof -s " + PKG) == pid, "App process changed")
     data = shell("dumpsys meminfo " + pid)
     result = memory(data)
     high = shell(f"grep VmHWM /proc/{pid}/status 2>/dev/null || true")
     if match := re.search(r"VmHWM:\s*(\d+)", high):
         result["highRssKiB"] = int(match[1])
-    append("memory.jsonl", dict(label=label, pid=pid, **result))
+    return dict(pid=pid, **result)
+
+
+def mem(label, pid):
+    append("memory.jsonl", dict(label=label, **read_process_memory(pid)))
 
 
 def scroll(pid):
@@ -324,6 +328,55 @@ def background(pid):
     check(not problem, problem)
 
 
+def recovery(pid):
+    # Keep this separate from the original 31 background samples. Never
+    # force a GC, kill the app or interpret a different PID as reclamation.
+    def sample(label):
+        current = session()
+        append("recovery.jsonl", dict(label=label, elapsed=time.monotonic()-begin,
+                                      session=current, **read_process_memory(pid)))
+        return current
+
+    def expect(title, state):
+        def matching():
+            s = session()
+            return s if s.get("found") and (s.get("title"), s.get("state")) == (title, state) else None
+        return wait_for(matching, title + " " + state, 20)
+
+    begin = time.monotonic()
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    expect(LONG, "PAUSED")
+    time.sleep(2)
+    paused = sample("paused")
+    time.sleep(30)
+    stable = sample("paused-30s")
+    check(paused.get("state") == "PAUSED" and paused.get("title") == LONG, "Pause not held")
+    problem = media_session.check_still_paused(LONG, paused, stable)
+    check(not problem, problem)
+    shell("input keyevent KEYCODE_MEDIA_PLAY")
+    expect(LONG, "PLAYING")
+    time.sleep(3)
+    resumed = sample("playing-again")
+    problem = media_session.check_resumed(LONG, stable, resumed)
+    check(not problem, problem)
+    shell("input keyevent KEYCODE_MEDIA_NEXT")
+    expect("Perf 001", "PLAYING")
+    time.sleep(3)
+    switched = sample("next")
+    time.sleep(20)
+    problem = media_session.check_playing("Perf 001", switched, sample("next-20s"))
+    check(not problem, problem)
+    shell("input keyevent KEYCODE_MEDIA_STOP")
+    time.sleep(5)
+    for label in ("stop-5s", "stop-35s"):
+        if label == "stop-35s":
+            time.sleep(30)
+        state = sample(label)
+        # A stopped Android session may have been removed by the service.
+        check(state.get("found") is False or state.get("state") in ("STOPPED", "NONE"),
+              "Session did not stop")
+
+
 def switch_burst(pid, number):
     suffix = "" if number == 0 else f"-{number + 1}"
     adb("logcat", "-c")
@@ -408,6 +461,7 @@ def run(apk, *, compare=False, push=True):
     summary["long"] = tap_song(0, long_point)
     save("summary.json", summary)
     background(pid)
+    recovery(pid)
     summary["complete"] = True
     save("summary.json", summary)
 
