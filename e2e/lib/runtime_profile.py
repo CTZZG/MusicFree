@@ -164,13 +164,67 @@ def playback_targets():
     return first, second
 
 
+def record_failed_start(index, raw):
+    """Record a failed iteration in its own pass without retaining raw logcat or intents."""
+    evidence = {"run": index, "launch": re.findall(
+        r"^(?:Status|LaunchState|TotalTime|WaitTime): [A-Za-z0-9_-]+$", raw, re.M)}
+    # The last exit can be our own force-stop. Preserve ordering and timestamps.
+    def attempt(key, collect):
+        try:
+            evidence[key] = collect()
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            evidence[key + "Error"] = type(exc).__name__
+
+    attempt("pid", lambda: re.findall(r"\b\d+\b", shell("pidof -s " + PKG + " || true")))
+    attempt("markers", lambda: [
+        [e["name"], e["at"]] for e in perf_stats.parse(marker_log())
+        if e["name"] in {"process-start", "bootstrap-ready", "splash-hidden",
+                         "first-screen", "first-draw", "home-drawn"}])
+    attempt("exits", lambda: [
+        re.findall(r"\b(?:timestamp=[0-9 .:-]+|(?:pid|reason|status|importance)=-?\d+)", line)
+        for line in shell("dumpsys activity exit-info " + PKG).splitlines()
+        if "reason=" in line][:6])
+    attempt("events", lambda: [
+        [stamp, tag] for line in adb("logcat", "-d", "-b", "events", "-v", "epoch").splitlines()
+        if PKG in line for stamp, tag in re.findall(
+            r"^\s*(\d+\.\d+)\s+.*?\b(am_proc_start|am_kill|am_proc_died|am_crash|am_anr|"
+            r"wm_finish_activity|wm_on_resume_called|wm_resume_activity)\s*:", line)])
+    # Only exception classes and frames from this app's own crash blocks.
+    def crash_frames():
+        lines = adb("logcat", "-d", "-b", "crash", "-v", "raw").splitlines()
+        own = False
+        result = []
+        for line in lines:
+            if "FATAL EXCEPTION:" in line or "*** *** ***" in line:
+                own = False
+            if "Process: " in line or ">>> " in line:
+                own = ("Process: " + PKG + ",") in line or (">>> " + PKG + " <<<") in line
+            if own:
+                found = re.match(
+                    r"\s*(?:Caused by: |at )?([\w.$]+(?:Error|Exception)|"
+                    r"fun\.upup\.musicfree\.[\w.$]+\([\w.:-]+\)|signal \d+)", line)
+                if found:
+                    result.append(found[1])
+        return result[:32]
+    attempt("crash", crash_frames)
+    save("cold-failure.json", evidence)
+
+
 def cold_starts():
     values = []
     for i in range(11):
-        raw = restart()
-        check("Status: ok" in raw and "Error:" not in raw, "Activity start failed")
-        check(not re.search(r"LaunchState: (HOT|WARM)", raw), "Not a cold start")
-        wait_for(lambda: "home-drawn at=" in marker_log(), "home-drawn")
+        raw = ""
+        try:
+            raw = restart()
+            check("Status: ok" in raw and "Error:" not in raw, "Activity start failed")
+            check(not re.search(r"LaunchState: (HOT|WARM)", raw), "Not a cold start")
+            wait_for(lambda: "home-drawn at=" in marker_log(), "home-drawn")
+        except Exception:
+            try:
+                record_failed_start(i, raw)
+            except Exception as err:
+                print("Could not save startup diagnostics:", type(err).__name__)
+            raise
         log = marker_log()
         # Only retain timing markers and the launch of this app.
         log = "\n".join(line for line in log.splitlines() if

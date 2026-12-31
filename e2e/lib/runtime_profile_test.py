@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -10,6 +11,40 @@ import runtime_profile as profile
 
 
 class ProfileTest(unittest.TestCase):
+    def test_missing_first_frame_preserves_first_failure_without_retrying(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = "Status: ok\nLaunchState: COLD\nTotalTime: 250\nextras: do-not-record"
+            with patch.object(profile, "OUT", root), \
+                    patch.object(profile, "restart", return_value=raw) as start, \
+                    patch.object(profile, "wait_for", side_effect=RuntimeError("Timeout: home-drawn")), \
+                    patch.object(profile, "marker_log", return_value="MusicFreePerf: process-start at=12 data=private"), \
+                    patch.object(profile, "shell", side_effect=["", "pid=12 reason=4 (CRASH) status=1"]), \
+                    patch.object(profile, "adb", side_effect=[
+                        "123.45 10 I am_crash: [" + profile.PKG + ",private]",
+                        "Process: " + profile.PKG + ", PID: 12\njava.lang.IllegalStateException: private\n"
+                        "FATAL EXCEPTION: main\nProcess: other, PID: 14\njava.io.IOException: private",
+                    ]):
+                with self.assertRaisesRegex(RuntimeError, "Timeout: home-drawn"):
+                    profile.cold_starts()
+                start.assert_called_once()
+                self.assertFalse((root / "cold.jsonl").exists())
+                text = (root / "cold-failure.json").read_text()
+                self.assertNotIn("private", text)
+                self.assertNotIn("do-not-record", text)
+                data = json.loads(text)
+                self.assertEqual(data["run"], 0)
+                self.assertEqual(data["crash"], ["java.lang.IllegalStateException"])
+                self.assertEqual(data["events"], [["123.45", "am_crash"]])
+                self.assertEqual(data["markers"], [["process-start", 12]])
+                self.assertIn("reason=4", data["exits"][0])
+
+    def test_diagnostics_failure_does_not_mask_launch_failure(self):
+        with patch.object(profile, "restart", return_value="LaunchState: HOT\nStatus: ok"), \
+                patch.object(profile, "record_failed_start", side_effect=OSError("read only")):
+            with self.assertRaisesRegex(ValueError, "Not a cold start"):
+                profile.cold_starts()
+
     def test_commit_and_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
