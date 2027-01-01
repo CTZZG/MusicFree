@@ -231,6 +231,8 @@ function ListItemIcon(props: IListItemIconProps) {
 }
 
 interface IListItemImageProps {
+    pending?: boolean;
+    recycle?: boolean;
     uri?: string;
     fallbackImg?: number;
     imageSize?: number;
@@ -263,11 +265,16 @@ function ListItemImage(props: IListItemImageProps) {
 
     return (
         <View style={[styles.actionBase, defaultStyle, containerStyle]}>
-            <FastImage
-                style={[styles.leftImage, contentStyle]}
-                source={uri}
-                placeholderSource={fallbackImg}
-            />
+            {props.pending ? (
+                <View style={[styles.leftImage, contentStyle, styles.pendingImage]} />
+            ) : (
+                <FastImage
+                    style={[styles.leftImage, contentStyle]}
+                    source={uri}
+                    recyclingKey={props.recycle ? uri || "fallback" : undefined}
+                    placeholderSource={fallbackImg}
+                />
+            )}
             {maskIcon ? (
                 <View style={[styles.leftImage, styles.imageMask]}>
                     <Icon
@@ -375,6 +382,9 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
 
+    pendingImage: {
+        backgroundColor: "rgba(127, 127, 127, 0.14)",
+    },
     leftImage: {
         width: rpx(80),
         height: rpx(80),

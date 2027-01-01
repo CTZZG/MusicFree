@@ -24,6 +24,7 @@ import {
     View,
 } from "react-native";
 import { getShelfTileWidth, PAGE_MARGIN, TILE_GAP } from "@/utils/tileLayout";
+import { useOverviewMeasurements } from "../overviewBackdrop";
 import useHomeDiscovery from "./useHomeDiscovery";
 import useHomeDiscoverySource from "./useHomeDiscoverySource";
 import useHomeOverview from "./useHomeOverview";
@@ -52,6 +53,7 @@ function formatTime(value?: number) {
 export default function HomeOverview() {
     const { t } = useI18N();
     const data = useHomeOverview();
+    const measurements = useOverviewMeasurements();
     const colors = useColors();
     const { plugin, candidates } = useHomeDiscoverySource();
     const hideHomeDiscovery = useAppConfig("theme.hideHomeDiscovery") ?? false;
@@ -69,6 +71,7 @@ export default function HomeOverview() {
 
     return (
         <LargeTitleScrollView
+            measurements={measurements}
             translucentChrome
             title={t("tabs.home")}
             subtitle={t("home.subtitle")}

@@ -18,6 +18,7 @@ interface IImageProps {
     placeholderSource?: ImageRequireSource;
     source?: ImageProps["source"] | string;
     transition?: ImageProps["transition"];
+    recyclingKey?: ImageProps["recyclingKey"];
     /** 图片（不含 placeholder）真正画出来时 */
     onDisplay?: ImageProps["onDisplay"];
 }
@@ -60,6 +61,7 @@ export default function (props: IImageProps) {
             defaultSource={defaultSource}
             placeholder={defaultSource}
             transition={transition}
+            recyclingKey={props.recyclingKey}
             onDisplay={onDisplay}
         />
     );

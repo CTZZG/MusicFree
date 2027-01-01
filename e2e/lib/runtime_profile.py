@@ -210,6 +210,43 @@ def record_failed_start(index, raw):
     save("cold-failure.json", evidence)
 
 
+def frame_samples(text):
+    # Capture each window independently. Only retain numeric timestamps, not
+    # raw surface names, window dumps or app payloads. gfxinfo is a ring buffer.
+    fields = ("Flags", "IntendedVsync", "Vsync", "HandleInputStart", "PerformTraversalsStart",
+              "DrawStart", "SyncQueued", "SyncStart", "IssueDrawCommandsStart",
+              "SwapBuffers", "FrameCompleted", "GpuCompleted", "DisplayPresentTime")
+    windows = []
+    for section in text.split("---PROFILEDATA---")[1::2]:
+        lines = section.strip().splitlines()
+        if not lines:
+            continue
+        header = [s.strip() for s in lines[0].rstrip(",").split(",")]
+        if not {"Flags", "IntendedVsync", "FrameCompleted"} <= set(header):
+            continue
+        samples = []
+        for raw in lines[1:]:
+            columns = raw.rstrip(",").split(",")
+            if len(columns) != len(header):
+                continue
+            row = dict(zip(header, columns))
+            try:
+                data = {key: int(row[key]) for key in fields if key in row}
+            except ValueError:
+                continue
+            if 0 < data["IntendedVsync"] < data["FrameCompleted"] < 2**63-1:
+                samples.append(data)
+        if samples:
+            windows.append(samples)
+    return windows
+
+
+def collect_frames(name):
+    # Outside the timing window. Counters still come from the original gfxinfo call.
+    windows = frame_samples(shell("dumpsys gfxinfo " + PKG + " framestats"))
+    save(name + "-frames.json", windows)
+
+
 def cold_starts():
     values = []
     for i in range(11):
@@ -235,6 +272,7 @@ def cold_starts():
         append("cold.jsonl", dict(run=i, warmup=i == 0, **item))
         if i:
             values.append(item["cold_home_drawn_ms"])
+            collect_frames(f"cold-{i}")
     return stats(values)
 
 
@@ -304,6 +342,7 @@ def scroll(pid):
         time.sleep(1.5)
         raw = shell("dumpsys gfxinfo " + PKG)
         (OUT / f"gfx-{i}.txt").write_text(raw)
+        collect_frames(f"scroll-{i}")
         after = wait_for(visible, "rows after scroll")
         shot(f"scroll-{i}")
         check(rows != after, "Scroll did not change visible rows")
@@ -484,6 +523,7 @@ def run(apk, *, compare=False, push=True):
     shot("scanned")
     summary = {"cold": cold_starts()}
     save("summary.json", summary)
+    shot("home")
     pid = shell("pidof -s " + PKG)
     check(pid.isdigit(), "Missing app PID")
     mem("home", pid)

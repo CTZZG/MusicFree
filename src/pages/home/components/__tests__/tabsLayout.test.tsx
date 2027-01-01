@@ -5,7 +5,7 @@
  *   背景不在里面，模糊出来就是窗口的深色底。
  */
 import React from "react";
-import { Text } from "react-native";
+import { Platform, Text } from "react-native";
 import { act, create, ReactTestRenderer } from "react-test-renderer";
 
 jest.mock("expo-blur", () => {
@@ -31,6 +31,14 @@ jest.mock("@/components/base/pageBackground", () => ({
     },
 }));
 
+let mockBackground: { url: string } | null = null;
+jest.mock("@/core/router", () => ({ HOME_TAB: { HOME: "home-tab" } }));
+jest.mock("@/core/theme", () => ({
+    __esModule: true,
+    default: { useBackground: () => mockBackground },
+}));
+
+import { useOverviewMeasurements } from "../overviewBackdrop";
 import HomeTabsLayout from "../tabsLayout";
 
 const { BlurTargetView } = jest.requireMock("expo-blur");
@@ -77,5 +85,52 @@ describe("HomeTabsLayout", () => {
         expect(target.findByType(PageBackground).props.showCustomImage).toBe(
             true,
         );
+    });
+
+    it("only skips Android backdrop filtering on a measured, plain overview", () => {
+        const original = Platform.OS;
+        let events: ReturnType<typeof useOverviewMeasurements>;
+        function Overview() {
+            events = useOverviewMeasurements();
+            return null;
+        }
+        const layout = (index: number, show = true) => (
+            <HomeTabsLayout navigation={{} as any}
+                state={{ index, routes: [{ name: "home-tab" }, { name: "library" }] } as any}>
+                {show ? <Overview /> : null}
+            </HomeTabsLayout>
+        );
+        const target = () => renderer!.root.findByType(HomeTabBar).props.blurTarget;
+        try {
+            Object.assign(Platform, { OS: "android" });
+            act(() => {
+                renderer = create(layout(0));
+            });
+            expect(target()).toBeDefined();
+            act(() => events!.onContentSizeChange(360, 450));
+            expect(target()).toBeDefined();
+            act(() => events!.onLayout({ nativeEvent: { layout: { height: 500 } } } as any));
+            expect(target()).toBeUndefined();
+            act(() => renderer!.update(layout(1)));
+            expect(target()).toBeDefined();
+            mockBackground = { url: "file:///custom" };
+            act(() => renderer!.update(layout(0)));
+            expect(target()).toBeDefined();
+            mockBackground = null;
+            act(() => events!.onContentSizeChange(360, 600));
+            act(() => renderer!.update(layout(0)));
+            expect(target()).toBeDefined();
+            act(() => events!.onContentSizeChange(360, 500));
+            expect(target()).toBeUndefined();
+            act(() => events!.onLayout({ nativeEvent: { layout: { height: 300 } } } as any));
+            expect(target()).toBeDefined();
+            act(() => events!.onContentSizeChange(360, 240));
+            expect(target()).toBeUndefined();
+            act(() => renderer!.update(layout(0, false)));
+            expect(target()).toBeDefined();
+        } finally {
+            mockBackground = null;
+            Object.assign(Platform, { OS: original });
+        }
     });
 });

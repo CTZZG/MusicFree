@@ -14,7 +14,7 @@ jest.mock("@/hooks/useColors", () => ({
 jest.mock("@/core/theme", () => ({
     __esModule: true,
     default: {
-        useTheme: () => ({ id: "p-light" }),
+        useTheme: () => ({ id: "p-light", colors: { pageBackground: "#333333" } }),
         useBackground: () => null,
     },
 }));
@@ -33,6 +33,8 @@ jest.mock("../image", () => {
     return MockView;
 });
 
+import { StyleSheet } from "react-native";
+import ScreenSurface from "../screenSurface";
 import PageBackground from "../pageBackground";
 import AppStatusBar from "../statusBar";
 
@@ -68,4 +70,20 @@ describe("non-interactive visual overlays", () => {
         );
         expect(backgroundRoot).toBeDefined();
     });
+});
+
+it("uses a single opaque screen fill and leaves the custom backdrop to the home tabs", () => {
+    let screen!: ReactTestRenderer;
+    try {
+        act(() => {
+            screen = create(<ScreenSurface />);
+        });
+        const fills = screen.root.findAll(node =>
+            typeof node.type === "string" &&
+            StyleSheet.flatten(node.props.style)?.backgroundColor === "#333333",
+        );
+        expect(fills).toHaveLength(1);
+    } finally {
+        act(() => screen?.unmount());
+    }
 });

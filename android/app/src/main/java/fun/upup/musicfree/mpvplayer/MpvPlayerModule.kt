@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import com.facebook.react.bridge.Arguments
@@ -661,12 +662,15 @@ class MpvPlayerModule internal constructor(
     }
 
     private fun syncMetadata(service: MpvPlaybackService? = MpvServiceBridge.service) {
+        val identity = loadingTrackIdentity ?: activeTrackIdentity
         service?.onMetadataChanged(
             cachedTitle,
             cachedArtist,
             cachedAlbum,
             cachedArtwork,
             durationSecs,
+            identity?.mediaId,
+            identity?.loadGeneration,
         )
     }
 
@@ -2739,10 +2743,10 @@ class MpvPlayerModule internal constructor(
     }
 
     /** 性能基线：这次装载后 time-pos 第一次自然往前走（见 EngineProgressMarker） */
-    private fun markEngineProgress(position: Double) {
+    private fun markEngineProgress(position: Double, queuedNs: Long) {
         val paused = currentState == "paused"
         if (engineProgressMarker.onPosition(currentLoadGeneration, position, paused)) {
-            PerfMarks.mark("engine-progress", "gen=$currentLoadGeneration pos=$position")
+            PerfMarks.mark("engine-progress", "gen=$currentLoadGeneration pos=$position queueUs=${queuedNs / 1000}")
         }
     }
 
@@ -2809,7 +2813,10 @@ class MpvPlayerModule internal constructor(
     }
 
     private fun readCurrentNumericProperty(property: String, observed: Double) {
+        // Time delivery of the existing observation only. No extra time-pos read.
+        val arrival = if (property == "time-pos") SystemClock.elapsedRealtimeNanos() else 0L
         runOwnedPropertyOnMain {
+            val queuedNs = if (arrival == 0L) 0L else SystemClock.elapsedRealtimeNanos() - arrival
             if (renditionTrackingEnabled) {
                 val identity = loadingTrackIdentity ?: activeTrackIdentity ?: return@runOwnedPropertyOnMain
                 if (!currentIdentityMatches(identity)) return@runOwnedPropertyOnMain
@@ -2826,7 +2833,7 @@ class MpvPlayerModule internal constructor(
                 "time-pos" -> {
                     if (!value.isNaN() && value >= 0) {
                         positionSecs = value
-                        markEngineProgress(value)
+                        markEngineProgress(value, queuedNs)
                         emitProgress()
                     }
                 }
@@ -3060,6 +3067,9 @@ class MpvPlayerModule internal constructor(
                         return@runMpvCallbackOnMain
                     }
                     if (failedAudioReturnGeneration == currentLoadGeneration) return@runMpvCallbackOnMain
+                    if (readyGeneration != currentLoadGeneration) {
+                        PerfMarks.mark("engine-restart", "gen=$currentLoadGeneration")
+                    }
                     completedVideoIdentity = null
                     readyGeneration = currentLoadGeneration
                     if (ownedAudioReturnIdentity == identity) {

@@ -19,6 +19,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.RejectedExecutionException
@@ -34,6 +35,11 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
     private val maxCoverBitmapSide = 1024
     private val metadataExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MusicFree-Metadata").apply { isDaemon = true }
+    }
+    // Keep retriever and bitmap IO off the React native module queue. Tag writes can
+    // wait on HTTP, so do not let those block the visible rows or the playing cover.
+    private val coverReadExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MusicFree-CoverRead").apply { isDaemon = true }
     }
     private val invalidated = AtomicBoolean(false)
     private val activePromises =
@@ -86,6 +92,7 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
 
     private fun executeMetadata(
         promise: Promise,
+        executor: Executor = metadataExecutor,
         action: (Promise) -> Unit,
     ) {
         val controlled = controlledPromise(promise)
@@ -97,7 +104,7 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
             action(controlled)
         }
         try {
-            metadataExecutor.execute(task)
+            executor.execute(task)
         } catch (_: RejectedExecutionException) {
             task.rejectCancelled()
         }
@@ -895,6 +902,10 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
 
     @ReactMethod
     fun getMediaCoverImg(filePath: String, promise: Promise) {
+        executeMetadata(promise, coverReadExecutor) { readCover(filePath, it) }
+    }
+
+    private fun readCover(filePath: String, promise: Promise) {
         var mmr: MediaMetadataRetriever? = null
         try {
             val uri = Uri.parse(filePath)
@@ -911,12 +922,12 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
 
             val cacheDir = reactContext.cacheDir
             val coverCacheDir = File(cacheDir, "image_manager_disk_cache")
-            if (!coverCacheDir.exists() && !coverCacheDir.mkdirs()) {
+            if (!coverCacheDir.isDirectory && !coverCacheDir.mkdirs() && !coverCacheDir.isDirectory) {
                 promise.reject("Error", "Failed to create cover cache directory")
                 return
             }
             val coverFile = File(coverCacheDir, "${stableCacheKey(filePath)}.jpg")
-            if (coverFile.exists()) {
+            if (coverFile.length() > 0L) {
                 promise.resolve(coverFile.toURI().toString())
                 return
             }
@@ -939,15 +950,21 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
                     promise.resolve(null)
                     return
                 }
-                FileOutputStream(coverFile).use { outputStream ->
+                try {
+                    // A replacement React context must never see half of a JPEG.
+                    val staging = File.createTempFile("cover-", ".tmp", coverCacheDir)
                     try {
-                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)) {
-                            "Failed to compress cover bitmap"
+                        FileOutputStream(staging).use { outputStream ->
+                            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)) {
+                                "Failed to compress cover bitmap"
+                            }
                         }
-                        outputStream.flush()
+                        check(staging.renameTo(coverFile)) { "Failed to publish cover bitmap" }
                     } finally {
-                        bitmap.recycle()
+                        staging.delete()
                     }
+                } finally {
+                    bitmap.recycle()
                 }
                 promise.resolve(coverFile.toURI().toString())
             } else {
@@ -1177,9 +1194,9 @@ class Mp3UtilModule(private val reactContext: ReactApplicationContext) : ReactCo
             return
         }
         activePromises.toList().forEach { it.cancel() }
-        metadataExecutor.shutdownNow().forEach { task ->
-            if (task is PendingMetadataTask) {
-                task.rejectCancelled()
+        for (executor in listOf(coverReadExecutor, metadataExecutor)) {
+            executor.shutdownNow().forEach { task ->
+                if (task is PendingMetadataTask) task.rejectCancelled()
             }
         }
         coverHttpClient.dispatcher.cancelAll()

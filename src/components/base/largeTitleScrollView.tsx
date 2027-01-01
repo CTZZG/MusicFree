@@ -2,6 +2,7 @@ import React, { ReactNode, useRef } from "react";
 import {
     RefreshControlProps,
     ScrollView,
+    ScrollViewProps,
     StyleProp,
     StyleSheet,
     View,
@@ -40,6 +41,7 @@ interface ILargeTitleScrollViewProps {
     /** A parent spanning both panes can own the horizontal screen insets. */
     insetHorizontal?: boolean;
     refreshControl?: React.ReactElement<RefreshControlProps>;
+    measurements?: Pick<ScrollViewProps, "onLayout" | "onContentSizeChange">;
     children?: ReactNode;
     contentContainerStyle?: StyleProp<ViewStyle>;
 }
@@ -94,6 +96,8 @@ export default function LargeTitleScrollView(
             <View style={styles.root}>
                 <Animated.ScrollView
                     ref={scrollRef as any}
+                    onLayout={props.measurements?.onLayout}
+                    onContentSizeChange={props.measurements?.onContentSizeChange}
                     onScroll={onScroll}
                     scrollEventThrottle={16}
                     refreshControl={refreshControl}

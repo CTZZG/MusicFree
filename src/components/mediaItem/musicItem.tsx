@@ -122,10 +122,12 @@ function formatMusicMetadata(
 const MusicThumbnail = React.memo(function Thumbnail(
     props: Parameters<typeof useLocalMusicArtwork>[0],
 ) {
-    const uri = useLocalMusicArtwork(props);
+    const uri = useLocalMusicArtwork(props, null);
     return (
         <ListItem.ListItemImage
-            uri={uri}
+            uri={uri ?? ""}
+            pending={uri === null}
+            recycle
             fallbackImg={ImgAsset.albumDefault}
             contentStyle={styles.artwork}
         />

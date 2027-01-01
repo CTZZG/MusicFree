@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.os.Build
 import android.os.IBinder
+import android.support.v4.media.session.MediaControllerCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -158,6 +159,29 @@ class LiveUpdateNotificationStyleTest {
         val final = requireNotNull(notificationManager.activeNotifications.firstOrNull { it.id == PLAYBACK_NOTIFICATION_ID })
         assertEquals("burst 29", final.notification.title())
         assertEquals("播放", final.notification.actions[1].title.toString())
+    }
+
+    @Test
+    fun lateCoverPreservesPausedPositionAndLyricUntilTheActualTrackChanges() {
+        val service = bindPlaybackService()
+        val controller = MediaControllerCompat(context, requireNotNull(service.mediaSessionTokenOrNull()))
+        instrumentation.runOnMainSync {
+            service.onMetadataChanged("Song", "Artist", "Album", null, 90.0, "local-A", 1L)
+            service.onPlaybackStateChanged("paused")
+            service.onProgressChanged(37.0, 90.0, 49.0)
+            service.onLiveUpdateLyricChanged("Current line")
+            repeat(3) {
+                service.onMetadataChanged("Song", "Artist", "Album", "file:///missing-cover.jpg", 90.0, "local-A", 1L)
+            }
+        }
+        assertEquals("Current line", MpvServiceBridge.liveUpdateLyric.lyric)
+        assertEquals(37_000L, requireNotNull(controller.playbackState).position)
+        assertEquals(49_000L, requireNotNull(controller.playbackState).bufferedPosition)
+        instrumentation.runOnMainSync {
+            service.onMetadataChanged("Song", "Artist", "Album", "file:///missing-cover.jpg", 90.0, "local-B", 2L)
+        }
+        assertEquals("", MpvServiceBridge.liveUpdateLyric.lyric)
+        assertEquals(0L, requireNotNull(controller.playbackState).position)
     }
 
     private fun bindPlaybackService(): MpvPlaybackService {

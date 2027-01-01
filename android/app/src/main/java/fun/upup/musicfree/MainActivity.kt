@@ -101,7 +101,13 @@ class MainActivity : ReactActivity() {
           } else if (sawSplash) {
               stop()
               // 在这一帧画之前登记，系统合成拿到这一帧时回调
-              decor.viewTreeObserver.registerFrameCommitCallback { PerfMarks.mark("home-drawn") }
+              // Match the pre-draw point to the traversal interval in gfxinfo.
+              // Both use the monotonic clock. Keep the original commit marker.
+              val preDrawNs = System.nanoTime()
+              decor.viewTreeObserver.registerFrameCommitCallback {
+                  val commitNs = System.nanoTime()
+                  PerfMarks.mark("home-drawn", "preDrawNs=$preDrawNs commitNs=$commitNs")
+              }
           }
           return true
       }

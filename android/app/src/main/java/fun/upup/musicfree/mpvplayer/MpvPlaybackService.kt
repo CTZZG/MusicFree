@@ -170,6 +170,8 @@ class MpvPlaybackService : Service() {
     private var cachedPositionUpdatedAtMs = 0L
     private var liveUpdateProgressTickerScheduled = false
 
+    private var cachedMediaId: String? = null
+    private var cachedGeneration: Long? = null
     private var cachedTitle = ""
     private var cachedArtist = ""
     private var cachedAlbum = ""
@@ -349,37 +351,48 @@ class MpvPlaybackService : Service() {
         album: String,
         artwork: String?,
         durationSecs: Double,
+        mediaId: String? = null,
+        generation: Long? = null,
     ) {
-        val isNewTrack =
-            title != cachedTitle ||
-                artist != cachedArtist ||
-                album != cachedAlbum ||
-                artwork != cachedArtwork
+        val sameTrack = !mediaId.isNullOrBlank() && cachedMediaId == mediaId
+        val textChanged = title != cachedTitle || artist != cachedArtist || album != cachedAlbum
+        val coverChanged = artwork != cachedArtwork
+        val duration = secondsToMillis(durationSecs)
+        // Duration, FILE_LOADED, PLAYBACK_RESTART and the JS commit often carry
+        // the same payload. Do not republish the bitmap and notification each time.
+        if (sameTrack && generation != null && cachedGeneration == generation &&
+            !textChanged && !coverChanged && cachedDuration == duration
+        ) return
 
+        // A late cover for this song must not rewind a paused session or clear lyrics.
+        val isNewTrack = textChanged || mediaId != cachedMediaId || (!sameTrack && coverChanged)
+        val refreshArtwork = isNewTrack || coverChanged
+        cachedMediaId = mediaId
+        cachedGeneration = generation
         cachedTitle = title
         cachedArtist = artist
         cachedAlbum = album
         cachedArtwork = artwork
-        cachedDuration = secondsToMillis(durationSecs)
+        cachedDuration = duration
+        if (refreshArtwork) setArtworkBitmap(null)
 
         if (isNewTrack) {
             cachedPosition = 0L
             cachedBufferedPosition = 0L
             cachedPositionUpdatedAtMs = SystemClock.elapsedRealtime()
-            setArtworkBitmap(null)
             cachedMediaNotificationLyric = ""
             MpvServiceBridge.liveUpdateLyric.clearLyric()
         }
 
         updateMediaSessionMetadata()
-        if (isNewTrack) {
+        if (refreshArtwork) {
             artworkRetries.reset()
             val attempt = artworkLoads.begin(artwork)
             recordArtworkStatus(if (attempt == null) "none" else "loading", attempt, null)
             attempt?.let(::loadArtworkAsync)
         }
         updateAll()
-        if (isNewTrack) PlaybackWidget.publish(this)
+        if (refreshArtwork) PlaybackWidget.publish(this)
     }
 
     fun onPlaybackStateChanged(state: String) {

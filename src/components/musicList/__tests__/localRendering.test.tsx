@@ -142,3 +142,19 @@ it("retains the new queue and sheet after a recycled row is pressed", async () =
         mockSongs = original;
     }
 });
+
+it("does not mount a throwaway default image while a local cover is pending", async () => {
+    const finish: Array<(value: string) => void> = [];
+    mockCover.mockImplementation(() => new Promise(resolve => finish.push(resolve)));
+    await act(async () => {
+        tree = create(<LocalMusicList />);
+    });
+    expect(finish).toHaveLength(10);
+    expect(mockImage).not.toHaveBeenCalled();
+    await act(async () => {
+        finish.forEach((resolve, i) => resolve(i === 2 ? "" : "image-" + i));
+    });
+    expect(mockImage).toHaveBeenCalledTimes(10);
+    expect(mockImage).toHaveBeenCalledWith("");
+    expect(mockImage).toHaveBeenCalledWith("image-9");
+});

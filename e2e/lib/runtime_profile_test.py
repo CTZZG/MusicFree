@@ -11,6 +11,31 @@ import runtime_profile as profile
 
 
 class ProfileTest(unittest.TestCase):
+    def test_frame_stats_keep_window_and_columns_separate(self):
+        text = """Window: private
+---PROFILEDATA---
+Flags,FrameTimelineVsyncId,IntendedVsync,Vsync,DrawStart,FrameCompleted,
+1,42,10,11,15,35,
+0,43,20,22,25,0,
+---PROFILEDATA---
+---PROFILEDATA---
+Flags,IntendedVsync,FrameCompleted
+0,27,47
+---PROFILEDATA---"""
+        self.assertEqual(profile.frame_samples(text), [
+            [dict(Flags=1, IntendedVsync=10, Vsync=11, DrawStart=15, FrameCompleted=35)],
+            [dict(Flags=0, IntendedVsync=27, FrameCompleted=47)],
+        ])
+
+    def test_frame_stats_reject_unfinished_or_unparseable_frames(self):
+        self.assertEqual(profile.frame_samples("""---PROFILEDATA---
+Flags,IntendedVsync,FrameCompleted
+0,1,9223372036854775807
+0,100,99
+0,no,123
+1,1
+---PROFILEDATA---"""), [])
+
     def test_missing_first_frame_preserves_first_failure_without_retrying(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
