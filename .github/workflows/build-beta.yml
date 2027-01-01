@@ -26,6 +26,10 @@ on:
                 required: false
                 default: ''
                 type: string
+            runtime_rewind:
+                description: '仅 runtime 同机对照：用 320 kbps 本地长曲测连续播放和多次回拖，单独出报告'
+                type: boolean
+                default: false
             build_ref:
                 description: '对照用：打包这个提交（完整提交号）的代码，自动测试脚本仍用触发的分支。留空打包触发的分支'
                 required: false
@@ -90,6 +94,10 @@ jobs:
               run: |
                   if [[ "$SELECTED_SUITE" == runtime && "${{ inputs.e2e_apk_run_id != '' && !inputs.force_build && inputs.e2e }}" != true ]]; then
                     echo '::error::runtime requires an existing APK, e2e enabled and force_build off.'
+                    exit 1
+                  fi
+                  if [[ "${{ inputs.runtime_rewind }}" == true && ( "$SELECTED_SUITE" != runtime || "${{ inputs.perf_baseline_apk_run_id == '' }}" == true ) ]]; then
+                    echo '::error::runtime_rewind requires runtime and a reference APK.'
                     exit 1
                   fi
                   source e2e/lib/all_prelude.sh
@@ -387,6 +395,8 @@ jobs:
         if: inputs.e2e_suite == 'runtime' && inputs.e2e && inputs.e2e_apk_run_id != '' && !inputs.force_build
         runs-on: ubuntu-latest
         timeout-minutes: 55
+        env:
+            RUNTIME_REWIND: ${{ inputs.runtime_rewind && '1' || '0' }}
         permissions:
             actions: read
             contents: read

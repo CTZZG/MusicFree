@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -18,6 +19,7 @@ TRACKS = Path("PerfBench")
 PKG = "fun.upup.musicfree"
 COUNT = 160
 LONG = "Perf 000"
+REWIND = os.environ.get("RUNTIME_REWIND") == "1"
 
 
 def save(name, data):
@@ -53,17 +55,28 @@ def make_tracks():
         name = "Perf 000" if long else "Perf 001"
         # Identical lengths and artwork for each paired run. The list uses fixed-width titles.
         track = TRACKS / (name + ".mp3")
+        high = long and REWIND
+        duration_target = (600 if high else 2100) if long else 95
+        rate = 48000 if high else 16000
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-                        "sine=frequency=330:sample_rate=16000:duration=" + ("2100" if long else "95"),
+                        f"sine=frequency=330:sample_rate={rate}:duration={duration_target}",
                         "-f", "lavfi", "-i", "color=c=teal:size=512x512:d=0.04",
                         "-map", "0:a", "-map", "1:v", "-c:v", "mjpeg",
-                        "-disposition:v", "attached_pic", "-c:a", "libmp3lame", "-b:a", "16k",
+                        "-disposition:v", "attached_pic", "-c:a", "libmp3lame", "-b:a", "320k" if high else "16k",
                         "-id3v2_version", "3", "-metadata", "title=" + name, "-metadata",
                         "artist=Perf Artist", "-metadata", "album=Perf Album", str(track)], check=True)
         duration = float(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
             "-of", "csv=p=0", str(track)], text=True))
-        check(abs(duration - (2100 if long else 95)) < 1, "Truncated audio fixture")
+        check(abs(duration - duration_target) < 1, "Truncated audio fixture")
+        if high:
+            check(track.stat().st_size >= 24_000_000, "Incorrect long track size")
+            info = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                "stream=codec_name,bit_rate,duration,sample_rate", "-of", "json", str(track)]))["streams"][0]
+            check(info["codec_name"] == "mp3" and int(info["bit_rate"]) == 320000, "Invalid long track")
+            save("long-audio.json", dict(stream=info, bytes=track.stat().st_size,
+                                         sha256=hashlib.sha256(track.read_bytes()).hexdigest()))
     template = track.read_bytes()
     check(template.count(b"Perf 001") == 1, "Missing ID3 title")
     for i in range(2, COUNT):
@@ -489,6 +502,83 @@ def switch_burst(pid, number):
     return results
 
 
+# Fractions of the accessible slider, including Android thumb padding.
+# Each target is separated from the previous one by at least 90 s.
+SEEK_TARGETS = (.25, .10, .80, .32, .15, .70, .21)
+
+
+def verify_seek(before, settled, moving, fraction):
+    check(before.get("found") and before.get("title") == LONG and before.get("state") == "PLAYING",
+          "Missing playing track before seek")
+    problem = media_session.check_playing(LONG, settled, moving)
+    check(not problem, problem)
+    # Test large jumps, not sample-accurate seek. Keep actual published values.
+    target = round(600000 * fraction)
+    delta = target - before["position"]
+    check(abs(delta) > 60000, "Not a distinct target")
+    check(abs(settled["position"] - target) <= 30000, "Did not reach requested slider region")
+    check((settled["position"] - before["position"]) * delta > 0, "Wrong seek direction")
+
+
+def run_rewind():
+    check("Status: ok" in restart(), "Could not restart after scan")
+    wait_for(lambda: "home-drawn at=" in marker_log(), "home-drawn")
+    open_local()
+    pid = shell("pidof -s " + PKG)
+    check(pid.isdigit(), "Missing player process")
+    load = tap_song(0, row(0))
+    begin = time.monotonic()
+    previous = session()
+    for seconds in range(0, 241, 30):
+        time.sleep(max(0, begin + seconds - time.monotonic()))
+        current = session()
+        append("continuous.jsonl", dict(at=time.monotonic() - begin, session=current,
+                                        **read_process_memory(pid)))
+        if seconds:
+            problem = media_session.check_playing(LONG, previous, current, 25000)
+            check(not problem, problem)
+        previous = current
+
+    # Locate real controls while paused; no fixed coordinates, app hooks or private player API.
+    shell("input keyevent KEYCODE_MEDIA_PAUSE")
+    wait_for(lambda: session().get("state") == "PAUSED", "pause before locating seek bar", 15)
+    time.sleep(2)
+    paused = session()
+    find(r"歌曲[:：]\s*Perf 000\s*歌手[:：]\s*Perf Artist", True)
+    def slider():
+        matches = [rect for text, rect in nodes() if text.startswith("播放进度") and rect[2]-rect[0] > 300]
+        return matches[0] if len(matches) == 1 else None
+    rect = wait_for(slider, "visible progress bar")
+    shot("paused")
+    stable = session()
+    check(paused.get("state") == "PAUSED" and paused.get("title") == LONG, "Wrong paused track")
+    problem = media_session.check_still_paused(LONG, paused, stable)
+    check(not problem, problem)
+    shell("input keyevent KEYCODE_MEDIA_PLAY")
+    time.sleep(5)
+    resumed = session()
+    problem = media_session.check_resumed(LONG, stable, resumed)
+    check(not problem, problem)
+    save("playback.json", dict(pid=pid, load=load, slider=rect,
+                               paused=paused, stable=stable, resumed=resumed))
+    left, top, right, bottom = rect
+    for index, fraction in enumerate(SEEK_TARGETS):
+        x, y = round(left + (right-left)*fraction), (top+bottom)//2
+        before = session()
+        start_at = time.monotonic()
+        shell(f"input swipe {x} {y} {x} {y} 200")
+        time.sleep(2)
+        settled = session()
+        sample_ms = round((time.monotonic()-start_at)*1000)
+        time.sleep(4)
+        moving = session()
+        append("jumps.jsonl", dict(index=index, fraction=fraction, before=before, settled=settled,
+                                    sampleMs=sample_ms, moving=moving, **read_process_memory(pid)))
+        verify_seek(before, settled, moving, fraction)
+        shot(f"seek-{index}")
+    save("rewind.json", dict(complete=True, jumps=len(SEEK_TARGETS)))
+
+
 def require_fresh_emulator():
     check(shell("getprop ro.kernel.qemu") == "1" and shell("getprop ro.build.version.sdk") == "34",
           "Requires disposable API 34 emulator")
@@ -521,6 +611,10 @@ def run(apk, *, compare=False, push=True):
     find("扫描结果", seconds=120)
     find("发现 .*")
     shot("scanned")
+    if REWIND:
+        check(compare, "Rewind mode requires a reference APK")
+        run_rewind()
+        return
     summary = {"cold": cold_starts()}
     save("summary.json", summary)
     shot("home")
@@ -598,11 +692,13 @@ if __name__ == "__main__":
         save("apk.json", verify_apk(Path(sys.argv[2]), sys.argv[3]))
         save("fixture.json", make_tracks())
     elif sys.argv[1] == "run":
+        check((OUT / "long-audio.json").is_file() == REWIND, "Profile mode changed after preparation")
         require_fresh_emulator()
         try:
             if len(sys.argv) > 3 and sys.argv[3]:
                 compare_on_device(Path(sys.argv[2]), Path(sys.argv[3]))
             else:
+                check(not REWIND, "Rewind mode requires a reference APK")
                 run(Path(sys.argv[2]))
         except Exception:
             shot("failure")

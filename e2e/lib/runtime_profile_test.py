@@ -1,3 +1,5 @@
+from contextlib import ExitStack, redirect_stdout
+import io
 import hashlib
 import json
 from pathlib import Path
@@ -11,6 +13,59 @@ import runtime_profile as profile
 
 
 class ProfileTest(unittest.TestCase):
+    def test_rewind_rejects_stale_wrong_or_silent_session(self):
+        def sample(ms):
+            return dict(found=True, state="PLAYING", title=profile.LONG, position=ms)
+        before, settled, moving = sample(247000), sample(149000), sample(153000)
+        profile.verify_seek(before, settled, moving, .25)
+        profile.verify_seek(sample(41000), sample(477000), sample(481000), .80)
+        for args in [(before, before, sample(250000)), (before, settled, settled),
+                     (before, settled, dict(moving, title="Other")), (before, settled, dict(moving, state="PAUSED")),
+                     (dict(before, found=False), settled, moving), (before, sample(0), sample(4000)),
+                     (sample(140000), settled, moving)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                profile.verify_seek(*args, .25)
+
+    def test_rewind_sequence_has_five_backward_and_two_forward_moves(self):
+        controls = (.4,) + profile.SEEK_TARGETS
+        deltas = [b-a for a,b in zip(controls,controls[1:])]
+        self.assertEqual(sum(d < 0 for d in deltas), 5)
+        self.assertEqual(sum(d > 0 for d in deltas), 2)
+        self.assertTrue(all(abs(d)*600 >= 89 for d in deltas))
+
+    def test_rewind_drives_public_controls_and_stops_at_first_bad_position(self):
+        def play(position):
+            return dict(found=True, title=profile.LONG, state="PLAYING", position=position)
+        paused = dict(play(240000), state="PAUSED")
+        for fail in (False, True):
+            samples = [play(0)] + [play(i*30000) for i in range(9)] + [paused]*3 + [play(245000)]
+            previous = 245000
+            for index, fraction in enumerate(profile.SEEK_TARGETS):
+                landed = previous if fail and index == 2 else int(fraction*600000)
+                samples.extend([play(previous), play(landed), play(landed+4000)])
+                previous = landed + 4000
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+                stack.enter_context(patch.object(profile, "OUT", Path(tmp)))
+                stack.enter_context(redirect_stdout(io.StringIO()))
+                stack.enter_context(patch.object(profile.time, "sleep"))
+                stack.enter_context(patch.object(profile, "session", side_effect=samples))
+                for name, result in dict(restart="Status: ok", marker_log="home-drawn at=1",
+                                         read_process_memory={"pid":"123"}, open_local=None, row=None,
+                                         tap_song={}, find=None, nodes=[("播放进度", [90, 280, 890, 348])],
+                                         shot=None).items():
+                    stack.enter_context(patch.object(profile, name, return_value=result))
+                cli = stack.enter_context(patch.object(profile, "shell", return_value="123"))
+                if fail:
+                    with self.assertRaisesRegex(ValueError, "slider region"):
+                        profile.run_rewind()
+                else:
+                    profile.run_rewind()
+                drags = [c.args[0] for c in cli.call_args_list if c.args[0].startswith("input swipe")]
+                self.assertEqual(len(drags), 3 if fail else 7)
+                self.assertEqual(drags[0], "input swipe 290 314 290 314 200")
+                self.assertEqual((Path(tmp)/"rewind.json").exists(), not fail)
+                self.assertEqual(len((Path(tmp)/"jumps.jsonl").read_text().splitlines()), len(drags))
+
     def test_frame_stats_keep_window_and_columns_separate(self):
         text = """Window: private
 ---PROFILEDATA---
